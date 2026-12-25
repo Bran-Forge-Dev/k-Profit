@@ -1,7 +1,16 @@
 /**
  * 1. CONFIGURACIÓN, ESTADO GLOBAL Y PROTECCIÓN DE RUTA
  */
-var carrito = carrito || []; 
+var carrito = carrito || [];
+var modoPago = 'efectivo';        // 'efectivo' | 'mixto'
+var ultimaVenta = null;           // snapshot de la última venta (para reimprimir)
+var usuarioCache = null;
+
+// Claves de localStorage (offline)
+const LS_CATALOGO = 'kprofit_catalogo_';   // + user.id
+const LS_COLA = 'kprofit_cola_ventas';     // ventas pendientes de sincronizar
+const LS_FALLIDAS = 'kprofit_ventas_fallidas';
+const LS_PERFIL = 'kprofit_perfil_cache';  // lo escribe obtenerUsuario() en supabase-config.js
 
 // Referencias al DOM
 const gridProductos = document.getElementById('grid-productos');
@@ -9,15 +18,37 @@ const contenedorCarrito = document.getElementById('contenedor-carrito');
 const displayTotalTicket = document.getElementById('total-ticket');
 const modalCobro = document.getElementById('modal-cobro');
 const inputEfectivo = document.getElementById('input-efectivo');
+const badgeOffline = document.getElementById('badge-offline');
 
 /**
- * 2. CARGA DINÁMICA DESDE SUPABASE (Tablas dev_)
+ * 2. CARGA DINÁMICA DESDE SUPABASE (con caché offline)
  */
-async function cargarCatalogoDinamico() {
-    const user = await obtenerUsuario();
-    if (!user || !gridProductos) return;
-    
+function pintarProductos(productos) {
     gridProductos.innerHTML = '';
+
+    if (!productos || productos.length === 0) {
+        gridProductos.innerHTML = '<div class="col-span-full text-center p-20 text-slate-600 italic">No hay productos disponibles. Agrega productos en tu configuración.</div>';
+        return;
+    }
+
+    productos.forEach(prod => {
+        gridProductos.innerHTML += `
+            <button class="producto-card ${prod.categoria} group bg-slate-900 border-2 border-slate-800 p-4 rounded-3xl transition-all hover:border-orange-500 active:scale-95 text-left" 
+            onclick="agregarAlCarrito('${prod.nombre.replace(/'/g, "\\'")}', ${prod.precio_venta}, '${prod.id}')">
+                <span class="text-4xl mb-3 block">${prod.icono}</span> 
+                <h3 class="font-black text-lg leading-tight text-white uppercase italic tracking-tighter">${prod.nombre}</h3>
+                <p class="text-slate-400 text-[11px] mt-1 mb-3 line-clamp-2 leading-tight">
+                    ${prod.descripcion || 'Sin descripción detallada'}
+                </p>
+                <span class="text-orange-500 font-mono font-bold text-xl block">$${parseFloat(prod.precio_venta).toFixed(2)}</span>
+            </button>`;
+    });
+}
+
+async function cargarCatalogoDinamico() {
+    const user = usuarioCache || await obtenerUsuario();
+    if (!user || !gridProductos) return;
+    usuarioCache = user;
 
     // Filtramos por user_id para que cada negocio vea solo sus productos
     const { data: productos, error } = await supabase
@@ -28,26 +59,18 @@ async function cargarCatalogoDinamico() {
 
     if (error) {
         console.error('Error al cargar catálogo:', error.message);
+        const cache = localStorage.getItem(LS_CATALOGO + user.id);
+        if (cache) {
+            pintarProductos(JSON.parse(cache));
+            actualizarBadgeOffline();
+        } else {
+            gridProductos.innerHTML = '<div class="col-span-full text-center p-20 text-slate-600 italic">Sin conexión y sin catálogo guardado. Conecta a internet al menos una vez.</div>';
+        }
         return;
     }
 
-    if (productos.length === 0) {
-        gridProductos.innerHTML = '<div class="col-span-full text-center p-20 text-slate-600 italic">No hay productos disponibles. Agrega productos en tu configuración.</div>';
-        return;
-    }
-
-    productos.forEach(prod => {
-        gridProductos.innerHTML += `
-            <button class="producto-card ${prod.categoria} group bg-slate-900 border-2 border-slate-800 p-4 rounded-3xl transition-all hover:border-orange-500 active:scale-95 text-left" 
-            onclick="agregarAlCarrito('${prod.nombre}', ${prod.precio_venta}, '${prod.id}')">
-                <span class="text-4xl mb-3 block">${prod.icono}</span> 
-                <h3 class="font-black text-lg leading-tight text-white uppercase italic tracking-tighter">${prod.nombre}</h3>
-                <p class="text-slate-400 text-[11px] mt-1 mb-3 line-clamp-2 leading-tight">
-                    ${prod.descripcion || 'Sin descripción detallada'}
-                </p>
-                <span class="text-orange-500 font-mono font-bold text-xl block">$${parseFloat(prod.precio_venta).toFixed(2)}</span>
-            </button>`;
-    });
+    localStorage.setItem(LS_CATALOGO + user.id, JSON.stringify(productos));
+    pintarProductos(productos);
 }
 
 /**
@@ -98,64 +121,271 @@ window.cambiarCantidad = (index, cambio) => {
 window.vaciarCarrito = () => { if(confirm("¿Vaciar orden?")) { carrito = []; actualizarInterfaz(); } };
 
 /**
- * 4. LÓGICA DE COBRO, RESTA DE STOCK Y FINANZAS (Versión dev_ con user_id)
+ * 4. PAGOS (solo efectivo o mixto)
  */
+const NOMBRES_METODO = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta' };
+
+window.cambiarModoPago = (modo) => {
+    modoPago = modo;
+    const esEfectivo = modo === 'efectivo';
+    document.getElementById('panel-efectivo').classList.toggle('hidden', !esEfectivo);
+    document.getElementById('panel-mixto').classList.toggle('hidden', esEfectivo);
+    document.getElementById('tab-efectivo').className = `py-2.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${esEfectivo ? 'bg-orange-600 text-white' : 'bg-transparent text-slate-400'}`;
+    document.getElementById('tab-mixto').className = `py-2.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${!esEfectivo ? 'bg-orange-600 text-white' : 'bg-transparent text-slate-400'}`;
+};
+
+function leerMixto() {
+    return {
+        efectivo: parseFloat(document.getElementById('mix-efectivo').value) || 0,
+        transferencia: parseFloat(document.getElementById('mix-transferencia').value) || 0,
+        tarjeta: parseFloat(document.getElementById('mix-tarjeta').value) || 0
+    };
+}
+
+// El cambio solo puede salir del efectivo: si el cliente paga $100 en
+// tarjeta de un total de $80, ese excedente no se regresa.
+function calcularCambioMixto(total, mix) {
+    const noEfectivo = mix.transferencia + mix.tarjeta;
+    return Math.max(0, mix.efectivo - Math.max(0, total - noEfectivo));
+}
+
+function actualizarMixto() {
+    const total = parseFloat(document.getElementById('modal-total').innerText.replace('$', '')) || 0;
+    const mix = leerMixto();
+    const restante = total - mix.efectivo - mix.transferencia - mix.tarjeta;
+    const cambio = calcularCambioMixto(total, mix);
+
+    const elRestante = document.getElementById('mix-restante');
+    elRestante.innerText = `$${Math.max(0, restante).toFixed(2)}`;
+    elRestante.className = `text-2xl font-bold ${restante > 0 ? 'text-red-400' : 'text-green-400'}`;
+    document.getElementById('mix-cambio').innerText = `$${cambio.toFixed(2)}`;
+}
+
+window.rellenarRestanteTarjeta = () => {
+    const total = parseFloat(document.getElementById('modal-total').innerText.replace('$', '')) || 0;
+    const mix = leerMixto();
+    const restante = total - mix.efectivo - mix.transferencia;
+    document.getElementById('mix-tarjeta').value = Math.max(0, restante).toFixed(2);
+    actualizarMixto();
+};
+
+// Devuelve { ok, pagos:[{metodo,monto}], pagoTotal, cambio, msg }
+function resolverPagos(total) {
+    if (modoPago === 'efectivo') {
+        const pago = parseFloat(inputEfectivo.value) || 0;
+        if (pago < total) return { ok: false, msg: "El pago es menor al total" };
+        return {
+            ok: true,
+            pagos: [{ metodo: 'efectivo', monto: pago }],
+            pagoTotal: pago,
+            cambio: pago - total
+        };
+    }
+
+    const mix = leerMixto();
+    const suma = mix.efectivo + mix.transferencia + mix.tarjeta;
+    if (suma < total) return { ok: false, msg: `Faltan $${(total - suma).toFixed(2)} por cubrir` };
+    if (mix.transferencia > total || mix.tarjeta > total) {
+        return { ok: false, msg: "Un método sin cambio no puede exceder el total" };
+    }
+
+    const pagos = Object.entries(mix)
+        .filter(([, monto]) => monto > 0)
+        .map(([metodo, monto]) => ({ metodo, monto }));
+
+    return { ok: true, pagos, pagoTotal: suma, cambio: calcularCambioMixto(total, mix) };
+}
+
+/**
+ * 5. VENTA: RPC ATÓMICO + COLA OFFLINE
+ */
+function esErrorDeRed(err) {
+    if (!navigator.onLine) return true;
+    const msg = (err && (err.message || err.toString())) || '';
+    return /fetch|network|internet|timeout|failed/i.test(msg);
+}
+
+function obtenerCola() {
+    try { return JSON.parse(localStorage.getItem(LS_COLA)) || []; }
+    catch { return []; }
+}
+
+function guardarCola(cola) {
+    localStorage.setItem(LS_COLA, JSON.stringify(cola));
+    actualizarBadgeOffline();
+}
+
+function actualizarBadgeOffline() {
+    if (!badgeOffline) return;
+    const pendientes = obtenerCola().length;
+    if (!navigator.onLine) {
+        badgeOffline.textContent = `📡 Sin conexión${pendientes ? ` · ${pendientes} venta${pendientes > 1 ? 's' : ''} en espera` : ''}`;
+        badgeOffline.classList.remove('hidden');
+    } else if (pendientes > 0) {
+        badgeOffline.textContent = `⏳ ${pendientes} venta${pendientes > 1 ? 's' : ''} por sincronizar`;
+        badgeOffline.classList.remove('hidden');
+    } else {
+        badgeOffline.classList.add('hidden');
+    }
+}
+
+async function sincronizarCola() {
+    if (!navigator.onLine) { actualizarBadgeOffline(); return; }
+    const cola = obtenerCola();
+    if (cola.length === 0) { actualizarBadgeOffline(); return; }
+
+    for (const venta of [...cola]) {
+        const { error } = await supabase.rpc('registrar_venta', {
+            p_items: venta.items,
+            p_total: venta.total,
+            p_pago: venta.pago,
+            p_cambio: venta.cambio,
+            p_fecha: venta.fecha,
+            p_detalle: venta.detalle,
+            p_metodos: venta.metodos
+        });
+
+        if (error) {
+            if (esErrorDeRed(error)) break; // reintenta en el próximo intento
+            // Error real (datos, licencia, RLS): se aparta para no bloquear la cola
+            console.error('Venta offline rechazada:', error.message, venta);
+            const fallidas = JSON.parse(localStorage.getItem(LS_FALLIDAS) || '[]');
+            fallidas.push({ ...venta, motivo: error.message });
+            localStorage.setItem(LS_FALLIDAS, JSON.stringify(fallidas));
+        }
+
+        guardarCola(obtenerCola().filter(v => v.local_id !== venta.local_id));
+    }
+    actualizarBadgeOffline();
+}
+
+function registrarVentaExitosa(venta, nota) {
+    ultimaVenta = venta; // snapshot con nombres/precios para el ticket
+    document.getElementById('exito-total').innerText = `$${venta.total.toFixed(2)}`;
+    document.getElementById('exito-nota').innerText = nota || '';
+    document.getElementById('panel-cobro').classList.add('hidden');
+    document.getElementById('panel-exito').classList.remove('hidden');
+
+    carrito = [];
+    actualizarInterfaz();
+    if (navigator.onLine) cargarCatalogoDinamico();
+}
+
 window.confirmarVenta = async () => {
-    const user = await obtenerUsuario();
+    const user = usuarioCache || await obtenerUsuario();
     if (!user) return;
+    usuarioCache = user;
 
     const total = parseFloat(displayTotalTicket.innerText.replace('$', ''));
-    const pago = parseFloat(inputEfectivo.value) || 0;
-
-    if (pago < total) return alert("El pago es menor al total");
-
-    const detalleResumen = carrito.map(p => `${p.cantidad}x ${p.nombre}`).join(', ');
+    const res = resolverPagos(total);
+    if (!res.ok) return alert(res.msg);
 
     const ahora = new Date();
     const tzo = ahora.getTimezoneOffset() * 60000;
-    const fechaLocalISO = new Date(ahora.getTime() - tzo).toISOString();
+
+    const venta = {
+        local_id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        items: carrito.map(p => ({ producto_id: p.id, cantidad: p.cantidad })),
+        lineas: carrito.map(p => ({ nombre: p.nombre, precio: p.precio, cantidad: p.cantidad })),
+        total: total,
+        pago: res.pagoTotal,
+        cambio: res.cambio,
+        fecha: new Date(ahora.getTime() - tzo).toISOString(),
+        detalle: carrito.map(p => `${p.cantidad}x ${p.nombre}`).join(', '),
+        metodos: res.pagos
+    };
+
+    const encolar = () => {
+        const cola = obtenerCola();
+        cola.push(venta);
+        guardarCola(cola);
+        registrarVentaExitosa(venta, 'Sin conexión: se sincronizará sola cuando regrese el internet.');
+    };
+
+    if (!navigator.onLine) return encolar();
 
     try {
         // Una sola llamada RPC: venta + descuento de stock + cajas
         // se ejecutan en una transacción atómica en la base de datos.
         // Ver supabase/rpc-venta.sql
-        const items = carrito.map(p => ({ producto_id: p.id, cantidad: p.cantidad }));
-
         const { error } = await supabase.rpc('registrar_venta', {
-            p_items: items,
-            p_total: total,
-            p_pago: pago,
-            p_cambio: pago - total,
-            p_fecha: fechaLocalISO,
-            p_detalle: detalleResumen
+            p_items: venta.items,
+            p_total: venta.total,
+            p_pago: venta.pago,
+            p_cambio: venta.cambio,
+            p_fecha: venta.fecha,
+            p_detalle: venta.detalle,
+            p_metodos: venta.metodos
         });
 
-        if (error) throw error;
+        if (error) {
+            if (esErrorDeRed(error)) return encolar();
+            throw error;
+        }
 
-        alert("¡Venta exitosa! El historial y el inventario se han actualizado.");
-        carrito = [];
-        actualizarInterfaz();
-        cerrarModal();
-        cargarCatalogoDinamico();
-
+        registrarVentaExitosa(venta, '');
     } catch (err) {
+        if (esErrorDeRed(err)) return encolar();
         console.error("Error crítico:", err);
         alert("Error al procesar la venta.");
     }
 };
 
 /**
- * 5. AUXILIARES DE UI
+ * 6. TICKET DE IMPRESIÓN
+ */
+function obtenerNombreNegocio() {
+    try {
+        const perfil = JSON.parse(localStorage.getItem(LS_PERFIL));
+        return perfil?.nombre_negocio || 'K-PROFIT';
+    } catch { return 'K-PROFIT'; }
+}
+
+function construirTicket(venta) {
+    const lineas = venta.lineas || [{ nombre: venta.detalle, precio: venta.total, cantidad: 1 }];
+    const fecha = new Date(venta.fecha);
+    const pagos = (venta.metodos || [{ metodo: 'efectivo', monto: venta.pago }])
+        .map(p => `<div class="t-fila"><span>${NOMBRES_METODO[p.metodo] || p.metodo}</span><span>$${p.monto.toFixed(2)}</span></div>`)
+        .join('');
+
+    document.getElementById('ticket-impresion').innerHTML = `
+        <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Ticket de venta</div>
+        <div class="t-linea"></div>
+        <div>${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
+        <div class="t-linea"></div>
+        ${lineas.map(l => `<div class="t-fila"><span>${l.cantidad}x ${l.nombre}</span><span>$${(l.precio * l.cantidad).toFixed(2)}</span></div>`).join('')}
+        <div class="t-linea"></div>
+        <div class="t-fila t-total"><span>TOTAL</span><span>$${venta.total.toFixed(2)}</span></div>
+        ${pagos}
+        ${venta.cambio > 0 ? `<div class="t-fila"><span>Cambio</span><span>$${venta.cambio.toFixed(2)}</span></div>` : ''}
+        <div class="t-linea"></div>
+        <div class="t-centro">¡Gracias por su compra!</div>`;
+}
+
+window.imprimirTicket = () => {
+    if (!ultimaVenta) return;
+    construirTicket(ultimaVenta);
+    window.print();
+};
+
+/**
+ * 7. AUXILIARES DE UI
  */
 window.abrirModal = () => {
     const total = parseFloat(displayTotalTicket.innerText.replace('$', ''));
     if (total <= 0) return alert("Agrega productos primero");
     document.getElementById('modal-total').innerText = `$${total.toFixed(2)}`;
+    document.getElementById('panel-cobro').classList.remove('hidden');
+    document.getElementById('panel-exito').classList.add('hidden');
     modalCobro.classList.remove('hidden');
-    setTimeout(() => inputEfectivo.focus(), 100);
+    setTimeout(() => (modoPago === 'efectivo' ? inputEfectivo : document.getElementById('mix-efectivo')).focus(), 100);
 };
 
-window.cerrarModal = () => { modalCobro.classList.add('hidden'); inputEfectivo.value = ''; };
+window.cerrarModal = () => {
+    modalCobro.classList.add('hidden');
+    inputEfectivo.value = '';
+    ['mix-efectivo', 'mix-transferencia', 'mix-tarjeta'].forEach(id => document.getElementById(id).value = '');
+};
 
 window.pagoRapido = (v) => { inputEfectivo.value = v; calcularCambio(); };
 
@@ -169,6 +399,10 @@ function calcularCambio() {
 }
 
 if(inputEfectivo) inputEfectivo.addEventListener('input', calcularCambio);
+['mix-efectivo', 'mix-transferencia', 'mix-tarjeta'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', actualizarMixto);
+});
 
 window.resaltarFiltro = (cat, btn) => {
     document.querySelectorAll('.filter-btn').forEach(b => {
@@ -184,7 +418,12 @@ window.resaltarFiltro = (cat, btn) => {
     });
 };
 
+window.addEventListener('online', () => { actualizarBadgeOffline(); sincronizarCola(); });
+window.addEventListener('offline', actualizarBadgeOffline);
+
 document.addEventListener('DOMContentLoaded', () => {
     cargarCatalogoDinamico();
     actualizarInterfaz();
+    actualizarBadgeOffline();
+    sincronizarCola();
 });

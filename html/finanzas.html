@@ -9,6 +9,26 @@
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .btn-export:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(249, 115, 22, 0.2); }
+
+        /* Reimpresión de ticket térmico */
+        #ticket-impresion { display: none; }
+        @media print {
+            body > *:not(#ticket-impresion) { display: none !important; }
+            #ticket-impresion {
+                display: block !important;
+                width: 72mm;
+                margin: 0 auto;
+                padding: 4mm;
+                color: #000;
+                background: #fff;
+                font-family: 'Courier New', monospace;
+                font-size: 12px;
+            }
+            #ticket-impresion .t-centro { text-align: center; }
+            #ticket-impresion .t-linea { border-top: 1px dashed #000; margin: 6px 0; }
+            #ticket-impresion .t-fila { display: flex; justify-content: space-between; }
+            #ticket-impresion .t-total { font-size: 16px; font-weight: bold; }
+        }
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 font-sans p-4 md:p-8 overflow-x-hidden">
@@ -90,6 +110,8 @@
             </div>
         </section>
     </main>
+
+    <div id="ticket-impresion"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../JS/supabase-config.js"></script>

@@ -46,6 +46,23 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   user metadata si el usuario se crea por API.
 - `supabase/perfiles.sql`: migración standalone para agregar licencias a
   un proyecto existente (equivalente a la parte de perfiles de setup.sql).
+- `supabase/pagos-mixtos.sql`: migración para `dev_ventas.metodos_pago`
+  (jsonb) + firma nueva de `registrar_venta` con `p_metodos`. **Obligatoria**
+  antes de usar el POS actualizado: el frontend siempre manda `p_metodos`.
+
+## POS (ventas.html / script.js)
+
+- **Pagos mixtos**: efectivo / transferencia / tarjeta en una sola venta.
+  `pago_con` = suma entregada, `cambio` = sobra solo de la parte en efectivo
+  (tarjeta/transferencia nunca generan cambio). Desglose en `metodos_pago`.
+- **Ticket térmico**: `#ticket-impresion` + `@media print` (72mm, monospace).
+  Imprimir al cobrar o reimprimir desde el historial de finanzas.
+- **Modo offline**: catálogo en `localStorage` (`kprofit_catalogo_<uid>`),
+  ventas en cola (`kprofit_cola_ventas`) que se sincronizan solas al volver
+  la conexión (evento `online` + al cargar). Ventas rechazadas por la BD
+  (no por red) van a `kprofit_ventas_fallidas` con el motivo.
+  `obtenerUsuario()` permite operar offline si `kprofit_perfil_cache`
+  tiene una licencia vigente; también guarda `nombre_negocio` para el ticket.
 
 ## Convenciones de commits
 

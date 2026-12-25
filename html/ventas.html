@@ -12,15 +12,36 @@
         .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .producto-card { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
         .hidden { display: none; }
+
+        /* Ticket térmico: solo visible al imprimir */
+        #ticket-impresion { display: none; }
+        @media print {
+            body > *:not(#ticket-impresion) { display: none !important; }
+            #ticket-impresion {
+                display: block !important;
+                width: 72mm;
+                margin: 0 auto;
+                padding: 4mm;
+                color: #000;
+                background: #fff;
+                font-family: 'Courier New', monospace;
+                font-size: 12px;
+            }
+            #ticket-impresion .t-centro { text-align: center; }
+            #ticket-impresion .t-linea { border-top: 1px dashed #000; margin: 6px 0; }
+            #ticket-impresion .t-fila { display: flex; justify-content: space-between; }
+            #ticket-impresion .t-total { font-size: 16px; font-weight: bold; }
+        }
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 font-sans p-4 md:p-8 overflow-x-hidden">
 
-    <nav class="bg-slate-900 border-b border-slate-800 p-4 mb-8 flex flex-wrap gap-4 md:gap-6 justify-center rounded-2xl shadow-lg">
+    <nav class="bg-slate-900 border-b border-slate-800 p-4 mb-8 flex flex-wrap gap-4 md:gap-6 justify-center rounded-2xl shadow-lg items-center">
         <a href="ventas.html" class="text-orange-500 font-bold border-b-2 border-orange-500 transition-all">🍗 Ventas</a>
         <a href="inventario.html" class="text-slate-400 hover:text-orange-500 font-bold transition-all">📦 Inventario</a>
         <a href="finanzas.html" class="text-slate-400 hover:text-orange-500 font-bold transition-all">📊 Finanzas</a>
         <a href="configuracion.html" class="text-slate-400 hover:text-orange-500 font-bold transition-all">⚙️ Configuración</a>
+        <span id="badge-offline" class="hidden text-[10px] font-black uppercase tracking-widest bg-yellow-500/20 text-yellow-400 border border-yellow-500/40 px-3 py-1 rounded-full"></span>
     </nav>
 
     <div class="flex flex-col md:flex-row h-auto md:h-[calc(100vh-160px)] gap-6">
@@ -58,31 +79,82 @@
 
     <div id="modal-cobro" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center z-50 p-4">
         <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-[2.5rem] overflow-hidden shadow-2xl">
-            <div class="p-8 space-y-6">
+
+            <div id="panel-cobro" class="p-8 space-y-6">
                 <div class="text-center">
                     <p class="text-xs text-slate-500 uppercase font-black mb-1">Total a Cobrar</p>
                     <p class="text-4xl md:text-5xl font-black text-green-400 font-mono" id="modal-total">$0.00</p>
                 </div>
-                
-                <div class="grid grid-cols-2 gap-3">
-                    <button onclick="pagoRapido(50)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$50</button>
-                    <button onclick="pagoRapido(100)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$100</button>
-                    <button onclick="pagoRapido(200)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$200</button>
-                    <button onclick="pagoRapido(500)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$500</button>
+
+                <div class="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800">
+                    <button id="tab-efectivo" onclick="cambiarModoPago('efectivo')" class="py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-orange-600 text-white transition-all">💵 Efectivo</button>
+                    <button id="tab-mixto" onclick="cambiarModoPago('mixto')" class="py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-transparent text-slate-400 transition-all">💳 Pago mixto</button>
                 </div>
-                
-                <input type="number" id="input-efectivo" placeholder="Efectivo recibido..." class="w-full bg-slate-950 border border-slate-800 p-5 rounded-2xl text-2xl text-center focus:border-orange-500 outline-none text-white font-mono">
-                
-                <div class="text-center p-4 bg-slate-950 rounded-2xl border border-dashed border-slate-800 font-mono">
-                    <p class="text-xs text-slate-500 uppercase font-black mb-1">Cambio</p>
-                    <p id="modal-cambio" class="text-3xl font-bold text-orange-400">$0.00</p>
+
+                <div id="panel-efectivo" class="space-y-6">
+                    <div class="grid grid-cols-2 gap-3">
+                        <button onclick="pagoRapido(50)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$50</button>
+                        <button onclick="pagoRapido(100)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$100</button>
+                        <button onclick="pagoRapido(200)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$200</button>
+                        <button onclick="pagoRapido(500)" class="bg-slate-800 p-4 rounded-2xl font-bold text-orange-200 border border-slate-700 hover:bg-slate-700 transition-colors">$500</button>
+                    </div>
+                    
+                    <input type="number" id="input-efectivo" placeholder="Efectivo recibido..." class="w-full bg-slate-950 border border-slate-800 p-5 rounded-2xl text-2xl text-center focus:border-orange-500 outline-none text-white font-mono">
+                    
+                    <div class="text-center p-4 bg-slate-950 rounded-2xl border border-dashed border-slate-800 font-mono">
+                        <p class="text-xs text-slate-500 uppercase font-black mb-1">Cambio</p>
+                        <p id="modal-cambio" class="text-3xl font-bold text-orange-400">$0.00</p>
+                    </div>
+                </div>
+
+                <div id="panel-mixto" class="hidden space-y-3">
+                    <div class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-2xl p-3">
+                        <span class="text-xl w-8 text-center">💵</span>
+                        <span class="text-xs font-bold text-slate-400 uppercase flex-1">Efectivo</span>
+                        <input type="number" id="mix-efectivo" placeholder="0.00" class="w-28 bg-slate-900 border border-slate-700 rounded-xl p-3 text-right font-mono text-white outline-none focus:border-orange-500">
+                    </div>
+                    <div class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-2xl p-3">
+                        <span class="text-xl w-8 text-center">📱</span>
+                        <span class="text-xs font-bold text-slate-400 uppercase flex-1">Transferencia</span>
+                        <input type="number" id="mix-transferencia" placeholder="0.00" class="w-28 bg-slate-900 border border-slate-700 rounded-xl p-3 text-right font-mono text-white outline-none focus:border-orange-500">
+                    </div>
+                    <div class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-2xl p-3">
+                        <span class="text-xl w-8 text-center">💳</span>
+                        <span class="text-xs font-bold text-slate-400 uppercase flex-1">Tarjeta</span>
+                        <input type="number" id="mix-tarjeta" placeholder="0.00" class="w-28 bg-slate-900 border border-slate-700 rounded-xl p-3 text-right font-mono text-white outline-none focus:border-orange-500">
+                    </div>
+                    <button onclick="rellenarRestanteTarjeta()" class="w-full text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-orange-400 py-1 transition-colors">↳ Cubrir el resto con tarjeta</button>
+
+                    <div class="grid grid-cols-2 gap-3 font-mono">
+                        <div class="text-center p-3 bg-slate-950 rounded-2xl border border-dashed border-slate-800">
+                            <p class="text-[10px] text-slate-500 uppercase font-black mb-1">Restante</p>
+                            <p id="mix-restante" class="text-2xl font-bold text-red-400">$0.00</p>
+                        </div>
+                        <div class="text-center p-3 bg-slate-950 rounded-2xl border border-dashed border-slate-800">
+                            <p class="text-[10px] text-slate-500 uppercase font-black mb-1">Cambio</p>
+                            <p id="mix-cambio" class="text-2xl font-bold text-orange-400">$0.00</p>
+                        </div>
+                    </div>
                 </div>
                 
                 <button onclick="confirmarVenta()" class="w-full bg-green-600 py-5 rounded-2xl font-black text-xl uppercase tracking-tighter hover:bg-green-500 transition-all shadow-lg shadow-green-900/20">Confirmar Venta</button>
                 <button onclick="cerrarModal()" class="w-full text-slate-500 font-bold text-sm uppercase tracking-widest mt-2 hover:text-white transition-colors">Cancelar</button>
             </div>
+
+            <div id="panel-exito" class="hidden p-8 space-y-6 text-center">
+                <div class="text-6xl">✅</div>
+                <div>
+                    <p class="font-black text-xl uppercase tracking-tighter text-white">Venta registrada</p>
+                    <p id="exito-total" class="text-4xl font-black text-green-400 font-mono mt-1">$0.00</p>
+                    <p id="exito-nota" class="text-[11px] text-slate-500 mt-2"></p>
+                </div>
+                <button onclick="imprimirTicket()" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 py-4 rounded-2xl font-black uppercase tracking-widest text-sm transition-all">🖨️ Imprimir ticket</button>
+                <button onclick="cerrarModal()" class="w-full bg-orange-600 hover:bg-orange-500 py-4 rounded-2xl font-black uppercase tracking-widest text-sm transition-all">Nueva venta</button>
+            </div>
         </div>
     </div>
+
+    <div id="ticket-impresion"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../JS/supabase-config.js"></script>

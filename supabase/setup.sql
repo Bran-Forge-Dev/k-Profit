@@ -74,7 +74,8 @@ create table dev_ventas (
     pago_con      numeric,
     cambio        numeric,
     fecha         timestamptz default now(),
-    detalle_venta text
+    detalle_venta text,
+    metodos_pago  jsonb        -- [{metodo, monto}, ...] pagos mixtos
 );
 
 create table dev_cajas_financieras (
@@ -178,7 +179,8 @@ create or replace function public.registrar_venta(
     p_pago    numeric,
     p_cambio  numeric,
     p_fecha   timestamptz,
-    p_detalle text
+    p_detalle text,
+    p_metodos jsonb default null
 )
 returns void
 language plpgsql
@@ -192,8 +194,8 @@ begin
         raise exception 'No autenticado';
     end if;
 
-    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta)
-    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle);
+    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago)
+    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos);
 
     for item in select * from jsonb_array_elements(p_items) loop
         for ing in
@@ -214,8 +216,8 @@ begin
 end;
 $$;
 
-revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text) from public;
-grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text) to authenticated;
+revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb) from public;
+grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb) to authenticated;
 
 
 -- ============ SECCIÓN B: DATOS SEMILLA ============

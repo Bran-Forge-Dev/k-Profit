@@ -7,6 +7,7 @@ var elGastos = document.getElementById('caja-gastos');
 var elSalario = document.getElementById('caja-salario');
 var tablaMovimientos = document.getElementById('tabla-movimientos-body');
 var selectorFecha = document.getElementById('filtro-fecha');
+var ventasCache = [];   // para reimprimir tickets desde el historial
 
 /**
  * FUNCIÓN AUXILIAR: Obtener fecha local en formato AAAA-MM-DD
@@ -44,6 +45,7 @@ async function cargarFinanzasReales() {
 
     if (errV) return console.error("Error cargando ventas:", errV.message);
 
+    ventasCache = ventas || [];
     actualizarInterfazFinanzas(ventas);
 }
 
@@ -75,7 +77,7 @@ function actualizarInterfazFinanzas(ventas) {
                     </td>
                 </tr>`;
         } else {
-            tablaMovimientos.innerHTML = ventas.map(venta => {
+            tablaMovimientos.innerHTML = ventas.map((venta, idx) => {
                 const fechaLimpia = venta.fecha.replace('Z', '').replace('+00:00', '');
                 const horaLocal = new Date(fechaLimpia).toLocaleTimeString('es-MX', { 
                     hour: '2-digit', 
@@ -85,17 +87,24 @@ function actualizarInterfazFinanzas(ventas) {
 
                 const concepto = venta.detalle_venta || "Registro de Venta";
 
+                const ICONOS_METODO = { efectivo: '💵', transferencia: '📱', tarjeta: '💳' };
+                const metodos = Array.isArray(venta.metodos_pago) && venta.metodos_pago.length
+                    ? venta.metodos_pago.map(p => ICONOS_METODO[p.metodo] || '💰').join(' ')
+                    : '💵';
+
                 return `
                     <tr class="border-b border-slate-800/50 hover:bg-slate-800/20 transition-colors group">
                         <td class="p-6 text-slate-500 font-mono text-xs">${horaLocal}</td>
                         <td class="p-6">
                             <div class="flex flex-col">
                                 <span class="text-white font-bold tracking-tight">${concepto}</span>
-                                <span class="text-[10px] text-slate-500 uppercase tracking-tighter">ID: #${venta.id.toString().slice(-5)}</span>
+                                <span class="text-[10px] text-slate-500 uppercase tracking-tighter">${metodos} &nbsp;ID: #${venta.id.toString().slice(-5)}</span>
                             </div>
                         </td>
-                        <td class="p-6 text-right">
+                        <td class="p-6 text-right whitespace-nowrap">
                             <span class="font-black text-green-400 font-mono text-lg">+$${parseFloat(venta.total_venta).toFixed(2)}</span>
+                            <button onclick="reimprimirTicket(${idx})" title="Reimprimir ticket"
+                                class="ml-3 text-slate-600 hover:text-orange-400 text-sm transition-colors">🖨️</button>
                         </td>
                     </tr>`;
             }).join('');
@@ -152,6 +161,48 @@ window.exportarReportePDF = async function() {
     }
 
     doc.save(`Reporte_Finanzas_${fecha}.pdf`);
+};
+
+/**
+ * 4.5 REIMPRESIÓN DE TICKET
+ * El historial no guarda precio por producto (solo detalle_venta en texto),
+ * así que la reimpresión lista conceptos sin subtotales por línea.
+ */
+const NOMBRES_METODO = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta' };
+
+function obtenerNombreNegocio() {
+    try {
+        const perfil = JSON.parse(localStorage.getItem('kprofit_perfil_cache'));
+        return perfil?.nombre_negocio || 'K-PROFIT';
+    } catch { return 'K-PROFIT'; }
+}
+
+window.reimprimirTicket = (idx) => {
+    const venta = ventasCache[idx];
+    if (!venta) return;
+
+    const lineas = (venta.detalle_venta || '').split(', ').filter(Boolean);
+    const fecha = new Date(venta.fecha.replace('Z', '').replace('+00:00', ''));
+    const total = parseFloat(venta.total_venta) || 0;
+    const cambio = parseFloat(venta.cambio) || 0;
+    const pagos = Array.isArray(venta.metodos_pago) && venta.metodos_pago.length
+        ? venta.metodos_pago
+        : [{ metodo: 'efectivo', monto: parseFloat(venta.pago_con) || total }];
+
+    document.getElementById('ticket-impresion').innerHTML = `
+        <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Reimpresión de ticket</div>
+        <div class="t-linea"></div>
+        <div>${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · Venta #${venta.id}</div>
+        <div class="t-linea"></div>
+        ${lineas.map(l => `<div class="t-fila"><span>${l}</span></div>`).join('')}
+        <div class="t-linea"></div>
+        <div class="t-fila t-total"><span>TOTAL</span><span>$${total.toFixed(2)}</span></div>
+        ${pagos.map(p => `<div class="t-fila"><span>${NOMBRES_METODO[p.metodo] || p.metodo}</span><span>$${parseFloat(p.monto).toFixed(2)}</span></div>`).join('')}
+        ${cambio > 0 ? `<div class="t-fila"><span>Cambio</span><span>$${cambio.toFixed(2)}</span></div>` : ''}
+        <div class="t-linea"></div>
+        <div class="t-centro">¡Gracias por su compra!</div>`;
+
+    window.print();
 };
 
 /**

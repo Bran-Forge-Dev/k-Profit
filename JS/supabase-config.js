@@ -83,20 +83,36 @@ console.log('[K-Profit] Entorno activo: ' + APP_ENV);
  * Función compartida de protección de ruta + verificación de licencia.
  * - Sin sesión -> redirige al login.
  * - Con licencia vencida (o sin perfil) -> avisa, cierra sesión y redirige.
+ * - Sin internet: si hay una licencia válida en caché (guardada en la
+ *   última verificación exitosa), deja trabajar offline.
  * Los archivos de página la llaman al cargar sus datos.
  */
 async function obtenerUsuario() {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session || !session.user) {
         window.location.href = '../index.html';
         return null;
     }
 
-    const { data: perfil } = await supabase
+    const { data: { user }, error: errUser } = await supabase.auth.getUser();
+    if (errUser || !user) {
+        if (!navigator.onLine) return usuarioOfflineCacheado(session.user.id);
+        window.location.href = '../index.html';
+        return null;
+    }
+
+    const { data: perfil, error: errPerfil } = await supabase
         .from('perfiles')
-        .select('fecha_vencimiento')
+        .select('fecha_vencimiento, nombre_negocio')
         .eq('id', user.id)
         .single();
+
+    if (errPerfil) {
+        if (!navigator.onLine) return usuarioOfflineCacheado(user.id);
+        alert('No se pudo verificar tu licencia. Intenta de nuevo.');
+        window.location.href = '../index.html';
+        return null;
+    }
 
     const hoy = new Date().toISOString().slice(0, 10);
     if (!perfil || perfil.fecha_vencimiento < hoy) {
@@ -106,5 +122,27 @@ async function obtenerUsuario() {
         return null;
     }
 
+    // Caché para modo offline y datos del ticket (nombre del negocio)
+    localStorage.setItem('kprofit_perfil_cache', JSON.stringify({
+        id: user.id,
+        fecha_vencimiento: perfil.fecha_vencimiento,
+        nombre_negocio: perfil.nombre_negocio || null
+    }));
+
     return user;
+}
+
+// Licencia validada en una sesión anterior: permite operar sin internet
+// mientras la fecha de vencimiento en caché siga vigente.
+function usuarioOfflineCacheado(uid) {
+    try {
+        const cache = JSON.parse(localStorage.getItem('kprofit_perfil_cache'));
+        const hoy = new Date().toISOString().slice(0, 10);
+        if (cache && cache.id === uid && cache.fecha_vencimiento >= hoy) {
+            return { id: uid };
+        }
+    } catch (e) { /* caché corrupto */ }
+    alert('Sin conexión y sin una licencia verificada en este dispositivo. Conecta a internet para continuar.');
+    window.location.href = '../index.html';
+    return null;
 }
