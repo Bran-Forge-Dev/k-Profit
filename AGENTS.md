@@ -101,6 +101,19 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   efectivo esperado (entregado − cambio) vs. contado y se imprime
   con la misma plantilla térmica.
 
+## Inventario (inventario.html / inventario.js)
+
+- `costo_unitario` = costo por **la unidad declarada** del insumo
+  (ej. unidad `gr` + carne 2kg a $360 → 0.18). Las recetas descuentan
+  `cantidad_necesaria` en esa misma unidad para el análisis de margen.
+- La unidad es un `<select>` fijo (gr/kg/lt/ml/pza); si un insumo
+  viejo trae una unidad personalizada, `fijarUnidad()` la agrega como
+  opción temporal "(existente)" para no perderla al editar.
+- **Compra asistida**: campos cantidad comprada + total pagado en el
+  modal calculan `costo_unitario` solos; el campo manual sigue libre.
+- En el editor de recetas la cantidad muestra la unidad del insumo
+  elegido (placeholder "Cant. (gr)") para evitar confusiones gr/kg.
+
 ## Convenciones de commits
 
 - Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, etc.
