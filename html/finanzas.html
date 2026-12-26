@@ -121,6 +121,23 @@
             </div>
         </section>
 
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-slate-900 border border-slate-800 rounded-[2.5rem] p-6 shadow-2xl">
+                <h3 class="font-black text-slate-500 uppercase tracking-widest text-[10px] mb-6 flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 bg-orange-600 rounded-full"></span>
+                    Ventas de los últimos 7 días
+                </h3>
+                <div id="grafica-semana" class="flex items-end justify-between gap-2 h-44"></div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-[2.5rem] p-6 shadow-2xl">
+                <h3 class="font-black text-slate-500 uppercase tracking-widest text-[10px] mb-6 flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 bg-orange-600 rounded-full"></span>
+                    Productos más vendidos (7 días)
+                </h3>
+                <div id="top-productos" class="space-y-3"></div>
+            </div>
+        </section>
+
         <section class="bg-slate-900 border border-slate-800 rounded-[2.5rem] overflow-hidden shadow-2xl">
             <h3 class="p-6 font-black text-slate-500 uppercase tracking-widest text-[10px] border-b border-slate-800 flex items-center gap-2">
                 <span class="w-1.5 h-1.5 bg-orange-600 rounded-full animate-pulse"></span>

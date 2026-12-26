@@ -464,6 +464,101 @@ window.reimprimirTicket = (idx) => {
 };
 
 /**
+ * 4.6 GRÁFICA SEMANAL + TOP PRODUCTOS
+ * Barras CSS puras (sin dependencias, offline-friendly).
+ * Lee ventas vigentes de los últimos 7 días y agrupa por día local;
+ * el top usa el jsonb `items` de cada venta.
+ */
+async function cargarSemana() {
+    const elGrafica = document.getElementById('grafica-semana');
+    const elTop = document.getElementById('top-productos');
+    if (!elGrafica) return;
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const hace7 = new Date();
+    hace7.setDate(hace7.getDate() - 6);
+    hace7.setHours(0, 0, 0, 0);
+    const tzo = hace7.getTimezoneOffset() * 60000;
+    const desdeISO = new Date(hace7.getTime() - tzo).toISOString();
+
+    const { data: ventas, error } = await supabase
+        .from('dev_ventas')
+        .select('fecha, total_venta, cancelada, items')
+        .eq('user_id', user.negocioId)
+        .gte('fecha', desdeISO);
+
+    if (error) return console.error('Error cargando semana:', error.message);
+
+    const vigentes = (ventas || []).filter(v => !v.cancelada);
+
+    // Agrupar por día local (fecha ya viene en hora local del negocio)
+    const porDia = {};
+    vigentes.forEach(v => {
+        const dia = (v.fecha || '').slice(0, 10);
+        porDia[dia] = (porDia[dia] || 0) + parseFloat(v.total_venta || 0);
+    });
+
+    const nombresDia = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const dias = [];
+    for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        dias.push({ key, label: nombresDia[d.getDay()], num: d.getDate(), total: porDia[key] || 0, hoy: i === 0 });
+    }
+
+    const maxDia = Math.max(...dias.map(d => d.total), 1);
+    elGrafica.innerHTML = dias.map(d => `
+        <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+            <span class="text-[9px] font-mono ${d.total > 0 ? 'text-slate-300' : 'text-transparent'}">$${Math.round(d.total)}</span>
+            <div class="w-full rounded-t-lg ${d.hoy ? 'bg-orange-500' : 'bg-slate-700'} transition-all" 
+                 style="height:${d.total > 0 ? Math.max(d.total / maxDia * 100, 4) : 2}%"></div>
+            <span class="text-[9px] font-black uppercase ${d.hoy ? 'text-orange-400' : 'text-slate-500'}">${d.label} ${d.num}</span>
+        </div>`).join('');
+
+    // Top 5 productos por cantidad vendida (usa items jsonb)
+    const { data: productos } = await supabase
+        .from('dev_productos')
+        .select('id, nombre, icono')
+        .eq('user_id', user.negocioId);
+
+    const info = {};
+    (productos || []).forEach(p => { info[p.id] = p; });
+
+    const conteo = {};
+    vigentes.forEach(v => {
+        (Array.isArray(v.items) ? v.items : []).forEach(it => {
+            const id = it.producto_id;
+            conteo[id] = (conteo[id] || 0) + (parseFloat(it.cantidad) || 0);
+        });
+    });
+
+    const top = Object.entries(conteo).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+    if (elTop) {
+        if (top.length === 0) {
+            elTop.innerHTML = '<p class="text-slate-600 italic text-xs">Sin ventas con detalle en los últimos 7 días.</p>';
+        } else {
+            const maxQty = top[0][1];
+            elTop.innerHTML = top.map(([id, qty], i) => {
+                const p = info[id] || { nombre: 'Producto eliminado', icono: '🍽️' };
+                return `
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-white font-bold">${i + 1}. ${p.icono} ${p.nombre}</span>
+                            <span class="font-mono text-orange-400 font-black">${qty}</span>
+                        </div>
+                        <div class="h-2 bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-2 bg-orange-600 rounded-full" style="width:${qty / maxQty * 100}%"></div>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+    }
+}
+
+/**
  * 5. INICIALIZACIÓN
  */
 function marcarPaginaActiva() {
@@ -488,4 +583,5 @@ document.addEventListener('DOMContentLoaded', () => {
     cargarFinanzasReales();
     renderFallidas();
     cargarUltimoCorte();
+    cargarSemana();
 });
