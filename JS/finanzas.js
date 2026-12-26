@@ -58,8 +58,10 @@ function resumenPorMetodo(ventasVigentes) {
     const totales = { efectivo: 0, transferencia: 0, tarjeta: 0 };
     let cambioTotal = 0;
 
+    let descuentosTotal = 0;
     ventasVigentes.forEach(v => {
         cambioTotal += parseFloat(v.cambio) || 0;
+        descuentosTotal += parseFloat(v.descuento) || 0;
         const metodos = Array.isArray(v.metodos_pago) && v.metodos_pago.length
             ? v.metodos_pago
             : [{ metodo: 'efectivo', monto: parseFloat(v.pago_con) || parseFloat(v.total_venta) || 0 }];
@@ -70,7 +72,7 @@ function resumenPorMetodo(ventasVigentes) {
     });
 
     // Efectivo esperado en el cajón: lo entregado menos el cambio devuelto
-    return { ...totales, efectivoEsperado: totales.efectivo - cambioTotal, cambioTotal };
+    return { ...totales, efectivoEsperado: totales.efectivo - cambioTotal, cambioTotal, descuentosTotal };
 }
 
 function actualizarInterfazFinanzas(ventas) {
@@ -308,6 +310,7 @@ window.abrirCorte = () => {
     document.getElementById('corte-fecha').innerText = corteResumen.fecha;
     document.getElementById('corte-num-ventas').innerText = corteResumen.numVentas;
     document.getElementById('corte-total').innerText = `$${totalDia.toFixed(2)}`;
+    document.getElementById('corte-descuentos').innerText = `-$${resumen.descuentosTotal.toFixed(2)}`;
     document.getElementById('corte-transferencia').innerText = `$${resumen.transferencia.toFixed(2)}`;
     document.getElementById('corte-tarjeta').innerText = `$${resumen.tarjeta.toFixed(2)}`;
     document.getElementById('corte-efectivo-bruto').innerText = `$${resumen.efectivo.toFixed(2)}`;
@@ -351,7 +354,8 @@ window.guardarCorte = async () => {
             efectivo: corteResumen.efectivo,
             transferencia: corteResumen.transferencia,
             tarjeta: corteResumen.tarjeta,
-            cambio_devuelto: corteResumen.cambioTotal
+            cambio_devuelto: corteResumen.cambioTotal,
+            descuentos_otorgados: corteResumen.descuentosTotal
         },
         efectivo_calculado: corteResumen.efectivoEsperado,
         efectivo_declarado: declarado,
@@ -447,6 +451,9 @@ window.reimprimirTicket = (idx) => {
         <div class="t-linea"></div>
         ${lineas.map(l => `<div class="t-fila"><span>${l}</span></div>`).join('')}
         <div class="t-linea"></div>
+        ${(parseFloat(venta.descuento) || 0) > 0 ? `
+        <div class="t-fila"><span>Subtotal</span><span>$${(total + parseFloat(venta.descuento)).toFixed(2)}</span></div>
+        <div class="t-fila"><span>Descuento</span><span>-$${parseFloat(venta.descuento).toFixed(2)}</span></div>` : ''}
         <div class="t-fila t-total"><span>TOTAL</span><span>$${total.toFixed(2)}</span></div>
         ${pagos.map(p => `<div class="t-fila"><span>${NOMBRES_METODO[p.metodo] || p.metodo}</span><span>$${parseFloat(p.monto).toFixed(2)}</span></div>`).join('')}
         ${cambio > 0 ? `<div class="t-fila"><span>Cambio</span><span>$${cambio.toFixed(2)}</span></div>` : ''}

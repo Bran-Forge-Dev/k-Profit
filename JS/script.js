@@ -5,6 +5,7 @@ var carrito = carrito || [];
 var modoPago = 'efectivo';        // 'efectivo' | 'mixto'
 var ultimaVenta = null;           // snapshot de la última venta (para reimprimir)
 var usuarioCache = null;
+var descuento = { activo: false, tipo: 'porcentaje', valor: 0 }; // tipo: 'porcentaje'|'fijo'
 
 // Claves de localStorage (offline)
 const LS_CATALOGO = 'kprofit_catalogo_';   // + user.negocioId
@@ -119,6 +120,72 @@ window.cambiarCantidad = (index, cambio) => {
 };
 
 window.vaciarCarrito = () => { if(confirm("¿Vaciar orden?")) { carrito = []; actualizarInterfaz(); } };
+
+/**
+ * 3.5 DESCUENTOS
+ */
+function totalCarrito() {
+    return carrito.reduce((acc, p) => acc + p.precio * p.cantidad, 0);
+}
+
+function montoDescuento(subtotal) {
+    if (!descuento.activo || !descuento.valor || descuento.valor <= 0) return 0;
+    const monto = descuento.tipo === 'porcentaje'
+        ? subtotal * descuento.valor / 100
+        : descuento.valor;
+    return Math.min(Math.max(monto, 0), subtotal); // nunca negativo ni mayor al total
+}
+
+function refrescarTotalModal() {
+    const subtotal = totalCarrito();
+    const monto = montoDescuento(subtotal);
+    const total = subtotal - monto;
+
+    document.getElementById('modal-total').innerText = `$${total.toFixed(2)}`;
+    const linea = document.getElementById('linea-descuento');
+    if (monto > 0) {
+        linea.innerText = `Subtotal $${subtotal.toFixed(2)} · Descuento -$${monto.toFixed(2)}`;
+        linea.classList.remove('hidden');
+    } else {
+        linea.classList.add('hidden');
+    }
+    calcularCambio();
+    actualizarMixto();
+}
+
+window.toggleDescuento = () => {
+    const panel = document.getElementById('panel-descuento');
+    const btn = document.getElementById('btn-descuento');
+    descuento.activo = !descuento.activo;
+    panel.classList.toggle('hidden', !descuento.activo);
+    panel.classList.toggle('flex', descuento.activo);
+    btn.classList.toggle('flex-1', !descuento.activo);
+    btn.classList.toggle('hidden', descuento.activo);
+    if (!descuento.activo) quitarDescuento();
+    else document.getElementById('desc-valor').focus();
+};
+
+window.alternarTipoDescuento = () => {
+    descuento.tipo = descuento.tipo === 'porcentaje' ? 'fijo' : 'porcentaje';
+    document.getElementById('desc-tipo').innerText = descuento.tipo === 'porcentaje' ? '%' : '$';
+    refrescarTotalModal();
+};
+
+window.quitarDescuento = () => {
+    descuento = { activo: false, tipo: 'porcentaje', valor: 0 };
+    document.getElementById('desc-valor').value = '';
+    document.getElementById('panel-descuento').classList.add('hidden');
+    document.getElementById('panel-descuento').classList.remove('flex');
+    document.getElementById('btn-descuento').classList.remove('hidden');
+    document.getElementById('btn-descuento').classList.add('flex-1');
+    refrescarTotalModal();
+};
+
+const inputDescuento = document.getElementById('desc-valor');
+if (inputDescuento) inputDescuento.addEventListener('input', () => {
+    descuento.valor = parseFloat(inputDescuento.value) || 0;
+    refrescarTotalModal();
+});
 
 /**
  * 4. PAGOS (solo efectivo o mixto)
@@ -243,7 +310,8 @@ async function sincronizarCola() {
             p_fecha: venta.fecha,
             p_detalle: venta.detalle,
             p_metodos: venta.metodos,
-            p_local_id: venta.local_id
+            p_local_id: venta.local_id,
+            p_descuento: venta.descuento || 0
         });
 
         if (error) {
@@ -277,7 +345,9 @@ window.confirmarVenta = async () => {
     if (!user) return;
     usuarioCache = user;
 
-    const total = parseFloat(displayTotalTicket.innerText.replace('$', ''));
+    const subtotal = totalCarrito();
+    const montoDesc = montoDescuento(subtotal);
+    const total = subtotal - montoDesc;
     const res = resolverPagos(total);
     if (!res.ok) return alert(res.msg);
 
@@ -288,6 +358,8 @@ window.confirmarVenta = async () => {
         local_id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         items: carrito.map(p => ({ producto_id: p.id, cantidad: p.cantidad })),
         lineas: carrito.map(p => ({ nombre: p.nombre, precio: p.precio, cantidad: p.cantidad })),
+        subtotal: subtotal,
+        descuento: montoDesc,
         total: total,
         pago: res.pagoTotal,
         cambio: res.cambio,
@@ -317,7 +389,8 @@ window.confirmarVenta = async () => {
             p_fecha: venta.fecha,
             p_detalle: venta.detalle,
             p_metodos: venta.metodos,
-            p_local_id: venta.local_id
+            p_local_id: venta.local_id,
+            p_descuento: venta.descuento || 0
         });
 
         if (error) {
@@ -357,6 +430,9 @@ function construirTicket(venta) {
         <div class="t-linea"></div>
         ${lineas.map(l => `<div class="t-fila"><span>${l.cantidad}x ${l.nombre}</span><span>$${(l.precio * l.cantidad).toFixed(2)}</span></div>`).join('')}
         <div class="t-linea"></div>
+        ${(venta.descuento || 0) > 0 ? `
+        <div class="t-fila"><span>Subtotal</span><span>$${(venta.subtotal || venta.total + venta.descuento).toFixed(2)}</span></div>
+        <div class="t-fila"><span>Descuento</span><span>-$${venta.descuento.toFixed(2)}</span></div>` : ''}
         <div class="t-fila t-total"><span>TOTAL</span><span>$${venta.total.toFixed(2)}</span></div>
         ${pagos}
         ${venta.cambio > 0 ? `<div class="t-fila"><span>Cambio</span><span>$${venta.cambio.toFixed(2)}</span></div>` : ''}
@@ -374,9 +450,8 @@ window.imprimirTicket = () => {
  * 7. AUXILIARES DE UI
  */
 window.abrirModal = () => {
-    const total = parseFloat(displayTotalTicket.innerText.replace('$', ''));
-    if (total <= 0) return alert("Agrega productos primero");
-    document.getElementById('modal-total').innerText = `$${total.toFixed(2)}`;
+    if (totalCarrito() <= 0) return alert("Agrega productos primero");
+    refrescarTotalModal();
     document.getElementById('panel-cobro').classList.remove('hidden');
     document.getElementById('panel-exito').classList.add('hidden');
     modalCobro.classList.remove('hidden');
@@ -387,6 +462,7 @@ window.cerrarModal = () => {
     modalCobro.classList.add('hidden');
     inputEfectivo.value = '';
     ['mix-efectivo', 'mix-transferencia', 'mix-tarjeta'].forEach(id => document.getElementById(id).value = '');
+    if (descuento.activo) quitarDescuento();
 };
 
 window.pagoRapido = (v) => { inputEfectivo.value = v; calcularCambio(); };

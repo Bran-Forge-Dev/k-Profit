@@ -86,6 +86,16 @@
                 <div class="text-center">
                     <p class="text-xs text-slate-500 uppercase font-black mb-1">Total a Cobrar</p>
                     <p class="text-4xl md:text-5xl font-black text-green-400 font-mono" id="modal-total">$0.00</p>
+                    <p id="linea-descuento" class="hidden text-[11px] text-slate-500 font-mono mt-1"></p>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button onclick="toggleDescuento()" id="btn-descuento" class="flex-1 bg-slate-950 border border-dashed border-slate-700 hover:border-orange-500 py-3 rounded-2xl text-[11px] font-black uppercase tracking-widest text-slate-400 hover:text-orange-400 transition-all">🏷️ Descuento</button>
+                    <div id="panel-descuento" class="hidden flex-[2] flex gap-2">
+                        <input type="number" id="desc-valor" placeholder="0" min="0" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-center font-mono text-white outline-none focus:border-orange-500">
+                        <button onclick="alternarTipoDescuento()" id="desc-tipo" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 rounded-xl font-black text-white transition-all" title="Cambiar entre % y $">%</button>
+                        <button onclick="quitarDescuento()" class="text-slate-600 hover:text-red-400 font-black px-2 transition-colors" title="Quitar descuento">✕</button>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800">

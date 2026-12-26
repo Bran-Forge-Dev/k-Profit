@@ -79,7 +79,8 @@ create table dev_ventas (
     metodos_pago  jsonb,       -- [{metodo, monto}, ...] pagos mixtos
     items         jsonb,       -- [{producto_id, cantidad}, ...] para cancelar
     cancelada     boolean default false,
-    local_id      text         -- llave idempotente de la cola offline
+    local_id      text,        -- llave idempotente de la cola offline
+    descuento     numeric default 0  -- monto descontado; subtotal = total + descuento
 );
 
 create unique index dev_ventas_local_id_uidx
@@ -236,8 +237,9 @@ create or replace function public.registrar_venta(
     p_cambio   numeric,
     p_fecha    timestamptz,
     p_detalle  text,
-    p_metodos  jsonb default null,
-    p_local_id text  default null
+    p_metodos  jsonb  default null,
+    p_local_id text   default null,
+    p_descuento numeric default 0
 )
 returns void
 language plpgsql
@@ -262,8 +264,8 @@ begin
         return;
     end if;
 
-    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id)
-    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id);
+    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id, descuento)
+    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id, p_descuento);
 
     for item in select * from jsonb_array_elements(p_items) loop
         for ing in
@@ -284,8 +286,8 @@ begin
 end;
 $$;
 
-revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text) from public;
-grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text) to authenticated;
+revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric) from public;
+grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric) to authenticated;
 
 
 -- ============ RPC: CANCELAR VENTA ============

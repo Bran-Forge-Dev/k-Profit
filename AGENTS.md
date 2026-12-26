@@ -53,6 +53,8 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   en dev_ventas, RPC `cancelar_venta` (devuelve stock + revierte cajas) e
   idempotencia por `local_id`. **Obligatoria**: el frontend siempre manda
   `p_items` para persistir y `p_local_id`.
+- `supabase/descuentos.sql`: `dev_ventas.descuento` + `p_descuento` en
+  registrar_venta. `total_venta` = lo cobrado; subtotal = total + descuento.
 - `supabase/roles.sql`: migración para roles admin/cajero.
   `perfiles.rol` + `perfiles.negocio_id`; `public.mi_negocio()`
   (security definer) es el id del negocio real que operan las
@@ -71,6 +73,9 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   (redirección en `obtenerUsuario()`) y el nav se le oculta solo.
   La restricción es de interfaz; el RLS le da al cajero los mismos
   permisos sobre los datos del negocio que al dueño.
+- **Descuentos**: botón 🏷️ en el modal de cobro; % o monto fijo sobre el
+  subtotal del carrito (`totalCarrito()`). El descuento se recalcula al
+  abrir el modal; el ticket muestra Subtotal/Descuento/Total.
 - **Pagos mixtos**: efectivo / transferencia / tarjeta en una sola venta.
   `pago_con` = suma entregada, `cambio` = sobra solo de la parte en efectivo
   (tarjeta/transferencia nunca generan cambio). Desglose en `metodos_pago`.

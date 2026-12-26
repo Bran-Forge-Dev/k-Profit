@@ -25,8 +25,9 @@ create or replace function public.registrar_venta(
     p_cambio   numeric,
     p_fecha    timestamptz,
     p_detalle  text,
-    p_metodos  jsonb default null,  -- [{metodo, monto}, ...] pagos mixtos
-    p_local_id text  default null   -- llave idempotente (cola offline)
+    p_metodos  jsonb  default null,  -- [{metodo, monto}, ...] pagos mixtos
+    p_local_id text   default null,  -- llave idempotente (cola offline)
+    p_descuento numeric default 0    -- monto descontado del cobro
 )
 returns void
 language plpgsql
@@ -34,11 +35,14 @@ as $$
 declare
     item jsonb;
     ing  record;
-    v_user uuid := auth.uid();
+    v_user uuid;
 begin
-    if v_user is null then
+    if auth.uid() is null then
         raise exception 'No autenticado';
     end if;
+
+    -- El negocio real: el dueño si es cajero (ver roles.sql)
+    v_user := public.mi_negocio();
 
     -- Reintento de sincronización offline: ya existe, no duplicar
     if p_local_id is not null and exists (
@@ -49,8 +53,8 @@ begin
     end if;
 
     -- 1. Registrar la venta (items se guardan para poder cancelar después)
-    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id)
-    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id);
+    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id, descuento)
+    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id, p_descuento);
 
     -- 2. Descuento de stock según receta de cada producto
     for item in select * from jsonb_array_elements(p_items) loop
@@ -74,5 +78,5 @@ end;
 $$;
 
 -- Solo usuarios autenticados pueden ejecutarla
-revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text) from public;
-grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text) to authenticated;
+revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric) from public;
+grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric) to authenticated;
