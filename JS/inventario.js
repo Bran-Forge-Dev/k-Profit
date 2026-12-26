@@ -142,12 +142,13 @@ window.actualizarAnalisisMargen = async function() {
 
     contenedor.innerHTML += `
         <div class="flex flex-wrap gap-2 items-center p-3 bg-slate-900 border border-dashed border-slate-700 rounded-2xl">
-            <select id="nuevo-ing-insumo" class="flex-1 min-w-[140px] bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white outline-none focus:border-orange-500 cursor-pointer">
+            <select id="nuevo-ing-insumo" onchange="actualizarPistaUnidadIngrediente()"
+                class="flex-1 min-w-[140px] bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white outline-none focus:border-orange-500 cursor-pointer">
                 <option value="">+ Insumo...</option>
-                ${insumosDB.map(i => `<option value="${i.id}">${i.nombre} (${i.unidad})</option>`).join('')}
+                ${insumosDB.map(i => `<option value="${i.id}" data-unidad="${i.unidad || 'gr'}">${i.nombre} (${i.unidad})</option>`).join('')}
             </select>
             <input type="number" id="nuevo-ing-cantidad" placeholder="Cant." step="0.01" min="0"
-                class="w-24 bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white text-center outline-none focus:border-orange-500 font-mono">
+                class="w-28 bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white text-center outline-none focus:border-orange-500 font-mono">
             <button onclick="agregarIngredienteReceta()"
                 class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95">
                 Agregar
@@ -166,6 +167,16 @@ window.actualizarAnalisisMargen = async function() {
         elUtilidad.className = "text-green-400 font-black not-italic text-xl ml-2";
     }
 }
+
+// Muestra la unidad del insumo elegido en el campo de cantidad,
+// para evitar poner "0.15" pensando en kg cuando el insumo va en gr.
+window.actualizarPistaUnidadIngrediente = function() {
+    const sel = document.getElementById('nuevo-ing-insumo');
+    const input = document.getElementById('nuevo-ing-cantidad');
+    if (!sel || !input) return;
+    const unidad = sel.selectedOptions[0]?.getAttribute('data-unidad');
+    input.placeholder = unidad ? `Cant. (${unidad})` : 'Cant.';
+};
 
 /**
  * 4.5 EDICIÓN DE RECETAS (agregar / quitar ingredientes)
@@ -226,13 +237,61 @@ window.eliminarIngredienteReceta = async function(recetaId) {
 /**
  * 5. GESTIÓN DE MODAL (SURTIR / NUEVO)
  */
+// Fija la unidad en el select; si el insumo tiene una unidad vieja
+// escrita a mano (ej. "piezas"), se agrega como opción temporal para
+// no perderla al editar.
+function fijarUnidad(valor) {
+    const sel = document.getElementById('insumo-unidad');
+    const v = (valor || 'gr').toLowerCase();
+    if (![...sel.options].some(o => o.value === v)) {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.innerText = `${v} (existente)`;
+        sel.appendChild(opt);
+    }
+    sel.value = v;
+    cambioUnidad();
+}
+
+window.cambioUnidad = function() {
+    const u = document.getElementById('insumo-unidad').value;
+    document.getElementById('label-unidad-dinamica').innerText = u;
+    const lblCosto = document.getElementById('label-unidad-costo');
+    if (lblCosto) lblCosto.innerText = u;
+    recalcularCostoCompra();
+}
+
+// Compra asistida: cantidad comprada + total pagado -> costo unitario
+function recalcularCostoCompra() {
+    const cant = parseFloat(document.getElementById('insumo-cant-compra').value) || 0;
+    const total = parseFloat(document.getElementById('insumo-costo-compra').value) || 0;
+    const hint = document.getElementById('compra-hint');
+    const u = document.getElementById('insumo-unidad').value;
+
+    if (cant > 0 && total > 0) {
+        const costo = total / cant;
+        document.getElementById('insumo-costo').value = costo.toFixed(4);
+        hint.innerText = `→ $${costo.toFixed(4)} por ${u} (${total}/${cant})`;
+        hint.className = 'text-[10px] text-green-400 font-mono text-center';
+    } else {
+        hint.innerText = `Ej: compraste 2500 ${u} por $450 → costo calculado solo`;
+        hint.className = 'text-[10px] text-slate-600 font-mono text-center';
+    }
+}
+
+['insumo-cant-compra', 'insumo-costo-compra'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', recalcularCostoCompra);
+});
+
 window.prepararNuevo = function() {
     editandoId = null;
     document.getElementById('insumo-nombre').value = '';
-    document.getElementById('insumo-unidad').value = 'gr';
     document.getElementById('insumo-costo').value = '';
     document.getElementById('insumo-stock-nuevo').value = ''; 
-    document.getElementById('label-unidad-dinamica').innerText = 'gr';
+    document.getElementById('insumo-cant-compra').value = '';
+    document.getElementById('insumo-costo-compra').value = '';
+    fijarUnidad('gr');
     document.getElementById('modal-titulo').innerText = "Nuevo Insumo";
     modalInsumo.classList.remove('hidden');
 }
@@ -241,10 +300,11 @@ window.prepararEdicion = function(id) {
     const item = insumosDB.find(i => i.id === id);
     editandoId = id;
     document.getElementById('insumo-nombre').value = item.nombre;
-    document.getElementById('insumo-unidad').value = item.unidad;
     document.getElementById('insumo-costo').value = item.costo_unitario;
     document.getElementById('insumo-stock-nuevo').value = ''; 
-    document.getElementById('label-unidad-dinamica').innerText = item.unidad;
+    document.getElementById('insumo-cant-compra').value = '';
+    document.getElementById('insumo-costo-compra').value = '';
+    fijarUnidad(item.unidad);
     document.getElementById('modal-titulo').innerText = `Surtir ${item.nombre}`;
     modalInsumo.classList.remove('hidden');
 }

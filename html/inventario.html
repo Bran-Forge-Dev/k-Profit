@@ -114,13 +114,28 @@
                 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <div class="space-y-2">
-                        <label class="text-[10px] text-slate-500 uppercase font-black tracking-widest ml-1">Unidad (gr / pza)</label>
-                        <input type="text" id="insumo-unidad" class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 outline-none text-white focus:border-orange-500 text-center font-bold">
+                        <label class="text-[10px] text-slate-500 uppercase font-black tracking-widest ml-1">Unidad de medida</label>
+                        <select id="insumo-unidad" onchange="cambioUnidad()" class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 outline-none text-white focus:border-orange-500 text-center font-bold cursor-pointer">
+                            <option value="gr">gr</option>
+                            <option value="kg">kg</option>
+                            <option value="lt">lt</option>
+                            <option value="ml">ml</option>
+                            <option value="pza">pza</option>
+                        </select>
                     </div>
                     <div class="space-y-2">
-                        <label class="text-[10px] text-slate-500 uppercase font-black tracking-widest ml-1">Costo Unitario ($)</label>
+                        <label class="text-[10px] text-slate-500 uppercase font-black tracking-widest ml-1">Costo por <span id="label-unidad-costo">gr</span> ($)</label>
                         <input type="number" id="insumo-costo" step="0.0001" class="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 outline-none text-white font-mono focus:border-orange-500 text-center font-bold">
                     </div>
+                </div>
+
+                <div class="bg-slate-950 p-4 rounded-2xl border border-dashed border-slate-700 space-y-3">
+                    <label class="text-[10px] text-slate-500 uppercase font-black tracking-widest block">🧮 ¿No sabes el costo unitario? Pon tu compra</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <input type="number" id="insumo-cant-compra" placeholder="Cant. comprada" min="0" class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center font-mono text-white outline-none focus:border-orange-500 text-sm">
+                        <input type="number" id="insumo-costo-compra" placeholder="$ total pagado" min="0" class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center font-mono text-white outline-none focus:border-orange-500 text-sm">
+                    </div>
+                    <p id="compra-hint" class="text-[10px] text-slate-600 font-mono text-center">Ej: compraste 2500 gr por $450 → costo $0.1800/gr</p>
                 </div>
 
                 <div class="bg-slate-950 p-6 rounded-3xl border border-slate-800 text-center">
