@@ -110,15 +110,22 @@ async function obtenerUsuario() {
         return null;
     }
 
+    // select('*') en vez de columnas fijas: si el proyecto corre un
+    // esquema viejo sin nombre_negocio/whatsapp, la consulta no truena
     const { data: perfil, error: errPerfil } = await supabase
         .from('perfiles')
-        .select('fecha_vencimiento, nombre_negocio')
+        .select('*')
         .eq('id', user.id)
         .single();
 
-    if (errPerfil) {
+    // PGRST116 = .single() sin filas -> perfil inexistente (cae a vencido)
+    const sinFila = errPerfil && errPerfil.code === 'PGRST116';
+
+    if (errPerfil && !sinFila) {
         if (!navigator.onLine) return usuarioOfflineCacheado(user.id);
         alert('No se pudo verificar tu licencia. Intenta de nuevo.');
+        // signOut evita el bucle: el login reenvía de vuelta si hay sesión
+        await supabase.auth.signOut();
         window.location.href = '../index.html';
         return null;
     }
