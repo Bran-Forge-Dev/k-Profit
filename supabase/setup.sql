@@ -30,6 +30,7 @@
 -- El orden del drop no importa gracias a CASCADE (también elimina
 -- las políticas RLS viejas y las FK entre tablas).
 
+drop table if exists dev_cortes cascade;
 drop table if exists dev_recetas cascade;
 drop table if exists dev_ventas cascade;
 drop table if exists dev_cajas_financieras cascade;
@@ -85,6 +86,20 @@ create unique index dev_ventas_local_id_uidx
     on dev_ventas (user_id, local_id)
     where local_id is not null;
 
+create table dev_cortes (
+    id                  bigint generated always as identity primary key,
+    user_id             uuid not null references auth.users(id),
+    fecha               timestamptz default now(),
+    total_ventas        numeric not null,
+    num_ventas          integer default 0,
+    desglose            jsonb,
+    efectivo_calculado  numeric,
+    efectivo_declarado  numeric,
+    diferencia          numeric,
+    nota                text,
+    created_at          timestamptz default now()
+);
+
 create table dev_cajas_financieras (
     id              uuid primary key default gen_random_uuid(),
     user_id         uuid not null references auth.users(id),
@@ -107,6 +122,7 @@ alter table dev_productos          enable row level security;
 alter table dev_insumos            enable row level security;
 alter table dev_recetas            enable row level security;
 alter table dev_ventas             enable row level security;
+alter table dev_cortes             enable row level security;
 alter table dev_cajas_financieras  enable row level security;
 alter table perfiles               enable row level security;
 
@@ -121,6 +137,9 @@ create policy "owner" on dev_recetas for all
     using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
     with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
 create policy "owner" on dev_ventas for all
+    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
+    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
+create policy "owner" on dev_cortes for all
     using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
     with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
 create policy "owner" on dev_cajas_financieras for all

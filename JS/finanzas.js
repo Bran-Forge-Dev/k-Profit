@@ -52,10 +52,40 @@ async function cargarFinanzasReales() {
 /**
  * 3. RENDERIZADO DE LA INTERFAZ
  */
+// Totales por método de pago de las ventas vigentes.
+// Ventas viejas sin metodos_pago cuentan como efectivo por su pago_con.
+function resumenPorMetodo(ventasVigentes) {
+    const totales = { efectivo: 0, transferencia: 0, tarjeta: 0 };
+    let cambioTotal = 0;
+
+    ventasVigentes.forEach(v => {
+        cambioTotal += parseFloat(v.cambio) || 0;
+        const metodos = Array.isArray(v.metodos_pago) && v.metodos_pago.length
+            ? v.metodos_pago
+            : [{ metodo: 'efectivo', monto: parseFloat(v.pago_con) || parseFloat(v.total_venta) || 0 }];
+        metodos.forEach(p => {
+            const metodo = totales[p.metodo] !== undefined ? p.metodo : 'efectivo';
+            totales[metodo] += parseFloat(p.monto) || 0;
+        });
+    });
+
+    // Efectivo esperado en el cajón: lo entregado menos el cambio devuelto
+    return { ...totales, efectivoEsperado: totales.efectivo - cambioTotal, cambioTotal };
+}
+
 function actualizarInterfazFinanzas(ventas) {
     // 1. Calcular el Total Bruto del día (las canceladas no suman)
     const ventasVigentes = ventas ? ventas.filter(v => !v.cancelada) : [];
     const totalDia = ventasVigentes.reduce((acc, v) => acc + parseFloat(v.total_venta || 0), 0);
+
+    // 1b. Totales por método de pago (para el corte)
+    const resumen = resumenPorMetodo(ventasVigentes);
+    const elEfe = document.getElementById('metodo-efectivo');
+    const elTra = document.getElementById('metodo-transferencia');
+    const elTar = document.getElementById('metodo-tarjeta');
+    if (elEfe) elEfe.innerText = `$${resumen.efectivoEsperado.toFixed(2)}`;
+    if (elTra) elTra.innerText = `$${resumen.transferencia.toFixed(2)}`;
+    if (elTar) elTar.innerText = `$${resumen.tarjeta.toFixed(2)}`;
     
     // 2. Cálculos dinámicos para las cajas (40/10/50)
     const montoSurtido = totalDia * 0.40;
@@ -263,6 +293,128 @@ window.descartarVentaFallida = (idx) => {
 };
 
 /**
+ * 4.4c CORTE DE CAJA
+ * Compara el efectivo esperado (entregado - cambio) contra lo contado.
+ * Se guarda en dev_cortes con el desglose del día.
+ */
+var corteResumen = null; // resumen del día capturado al abrir el modal
+
+window.abrirCorte = () => {
+    const ventasVigentes = ventasCache.filter(v => !v.cancelada);
+    const resumen = resumenPorMetodo(ventasVigentes);
+    const totalDia = ventasVigentes.reduce((acc, v) => acc + parseFloat(v.total_venta || 0), 0);
+    corteResumen = { ...resumen, totalDia, numVentas: ventasVigentes.length, fecha: selectorFecha?.value || obtenerFechaLocalActual() };
+
+    document.getElementById('corte-fecha').innerText = corteResumen.fecha;
+    document.getElementById('corte-num-ventas').innerText = corteResumen.numVentas;
+    document.getElementById('corte-total').innerText = `$${totalDia.toFixed(2)}`;
+    document.getElementById('corte-transferencia').innerText = `$${resumen.transferencia.toFixed(2)}`;
+    document.getElementById('corte-tarjeta').innerText = `$${resumen.tarjeta.toFixed(2)}`;
+    document.getElementById('corte-efectivo-bruto').innerText = `$${resumen.efectivo.toFixed(2)}`;
+    document.getElementById('corte-cambio').innerText = `-$${resumen.cambioTotal.toFixed(2)}`;
+    document.getElementById('corte-esperado').innerText = `$${resumen.efectivoEsperado.toFixed(2)}`;
+    document.getElementById('corte-declarado').value = '';
+    document.getElementById('corte-diferencia').innerText = '$0.00';
+    document.getElementById('corte-diferencia').className = 'text-3xl font-bold text-slate-400';
+
+    document.getElementById('modal-corte').classList.remove('hidden');
+    setTimeout(() => document.getElementById('corte-declarado').focus(), 100);
+};
+
+window.cerrarCorte = () => document.getElementById('modal-corte').classList.add('hidden');
+
+function actualizarDiferenciaCorte() {
+    if (!corteResumen) return;
+    const declarado = parseFloat(document.getElementById('corte-declarado').value) || 0;
+    const dif = declarado - corteResumen.efectivoEsperado;
+    const el = document.getElementById('corte-diferencia');
+    el.innerText = `${dif >= 0 ? '+' : ''}$${dif.toFixed(2)}`;
+    el.className = `text-3xl font-bold ${dif === 0 ? 'text-green-400' : dif < 0 ? 'text-red-400' : 'text-orange-400'}`;
+}
+
+const inputDeclarado = document.getElementById('corte-declarado');
+if (inputDeclarado) inputDeclarado.addEventListener('input', actualizarDiferenciaCorte);
+
+window.guardarCorte = async () => {
+    if (!corteResumen) return;
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const declarado = parseFloat(document.getElementById('corte-declarado').value);
+    if (isNaN(declarado)) return alert('Escribe cuánto efectivo contaste.');
+
+    const { error } = await supabase.from('dev_cortes').insert({
+        user_id: user.id,
+        total_ventas: corteResumen.totalDia,
+        num_ventas: corteResumen.numVentas,
+        desglose: {
+            efectivo: corteResumen.efectivo,
+            transferencia: corteResumen.transferencia,
+            tarjeta: corteResumen.tarjeta,
+            cambio_devuelto: corteResumen.cambioTotal
+        },
+        efectivo_calculado: corteResumen.efectivoEsperado,
+        efectivo_declarado: declarado,
+        diferencia: declarado - corteResumen.efectivoEsperado
+    });
+
+    if (error) {
+        console.error('Error guardando corte:', error.message);
+        return alert('No se pudo guardar el corte: ' + error.message);
+    }
+
+    alert('Corte guardado.');
+    cerrarCorte();
+    cargarUltimoCorte();
+};
+
+window.imprimirCorte = () => {
+    if (!corteResumen) return;
+    const declarado = parseFloat(document.getElementById('corte-declarado').value);
+    const difTxt = isNaN(declarado) ? '—' : `$${(declarado - corteResumen.efectivoEsperado).toFixed(2)}`;
+
+    document.getElementById('ticket-impresion').innerHTML = `
+        <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>CORTE DE CAJA</div>
+        <div class="t-linea"></div>
+        <div>${corteResumen.fecha} · ${corteResumen.numVentas} ventas</div>
+        <div class="t-linea"></div>
+        <div class="t-fila"><span>TOTAL VENDIDO</span><span>$${corteResumen.totalDia.toFixed(2)}</span></div>
+        <div class="t-fila"><span>Transferencia</span><span>$${corteResumen.transferencia.toFixed(2)}</span></div>
+        <div class="t-fila"><span>Tarjeta</span><span>$${corteResumen.tarjeta.toFixed(2)}</span></div>
+        <div class="t-fila"><span>Efectivo entregado</span><span>$${corteResumen.efectivo.toFixed(2)}</span></div>
+        <div class="t-fila"><span>Cambio devuelto</span><span>-$${corteResumen.cambioTotal.toFixed(2)}</span></div>
+        <div class="t-linea"></div>
+        <div class="t-fila t-total"><span>EFECTIVO ESPERADO</span><span>$${corteResumen.efectivoEsperado.toFixed(2)}</span></div>
+        <div class="t-fila"><span>Efectivo contado</span><span>${isNaN(declarado) ? '—' : '$' + declarado.toFixed(2)}</span></div>
+        <div class="t-fila"><span>Diferencia</span><span>${difTxt}</span></div>
+        <div class="t-linea"></div>
+        <div class="t-centro">Fin del corte</div>`;
+
+    window.print();
+};
+
+async function cargarUltimoCorte() {
+    const el = document.getElementById('ultimo-corte');
+    if (!el) return;
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const { data: corte } = await supabase
+        .from('dev_cortes')
+        .select('fecha, diferencia')
+        .eq('user_id', user.id)
+        .order('fecha', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (corte) {
+        const fecha = new Date(corte.fecha).toLocaleDateString('es-MX');
+        const dif = parseFloat(corte.diferencia) || 0;
+        el.innerText = `Último corte: ${fecha} · ${dif === 0 ? 'cuadrado ✓' : `dif. $${dif.toFixed(2)}`}`;
+    }
+}
+
+/**
  * 4.5 REIMPRESIÓN DE TICKET
  * El historial no guarda precio por producto (solo detalle_venta en texto),
  * así que la reimpresión lista conceptos sin subtotales por línea.
@@ -328,4 +480,5 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     cargarFinanzasReales();
     renderFallidas();
+    cargarUltimoCorte();
 });

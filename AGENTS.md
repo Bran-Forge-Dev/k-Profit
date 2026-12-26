@@ -80,6 +80,10 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
 - **Ventas fallidas**: panel rojo en finanzas lista
   `kprofit_ventas_fallidas` con opción reintentar (vuelve a la cola) o
   descartar.
+- **Corte de caja**: `dev_cortes` (ver supabase/corte-caja.sql).
+  Finanzas muestra totales por método del día; el corte compara
+  efectivo esperado (entregado − cambio) vs. contado y se imprime
+  con la misma plantilla térmica.
 
 ## Convenciones de commits
 
