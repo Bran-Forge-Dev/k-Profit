@@ -366,12 +366,4 @@ function marcarPaginaActiva() {
 document.addEventListener('DOMContentLoaded', () => {
     marcarPaginaActiva();
     cargarDatosInventario();
-
-    const inputUnidad = document.getElementById('insumo-unidad');
-    if(inputUnidad){
-        inputUnidad.addEventListener('input', (e) => {
-            const label = document.getElementById('label-unidad-dinamica');
-            if (label) label.innerText = e.target.value || '...';
-        });
-    }
 });
