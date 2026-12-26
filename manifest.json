@@ -1,0 +1,25 @@
+{
+    "name": "K-Profit - Punto de Venta",
+    "short_name": "K-Profit",
+    "description": "POS y gestión financiera para negocios de comida",
+    "start_url": "/index.html",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#020617",
+    "theme_color": "#ea580c",
+    "icons": [
+        {
+            "src": "/imagenes/k-profit.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/imagenes/k-profit.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        }
+    ]
+}

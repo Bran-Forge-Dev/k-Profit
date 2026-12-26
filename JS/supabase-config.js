@@ -79,6 +79,15 @@ var supabase = window.supabase.createClient(APP_CONFIG.url, APP_CONFIG.key);
 
 console.log('[K-Profit] Entorno activo: ' + APP_ENV);
 
+// PWA: service worker que cachea el app shell para uso offline real.
+// Solo corre en HTTPS (o localhost); ver sw.js.
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js')
+            .catch((e) => console.warn('[K-Profit] SW no registrado:', e.message));
+    });
+}
+
 /**
  * Función compartida de protección de ruta + verificación de licencia.
  * - Sin sesión -> redirige al login.

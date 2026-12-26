@@ -49,6 +49,14 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
 - `supabase/pagos-mixtos.sql`: migración para `dev_ventas.metodos_pago`
   (jsonb) + firma nueva de `registrar_venta` con `p_metodos`. **Obligatoria**
   antes de usar el POS actualizado: el frontend siempre manda `p_metodos`.
+- `supabase/cancelar-venta.sql`: migración para `items`/`cancelada`/`local_id`
+  en dev_ventas, RPC `cancelar_venta` (devuelve stock + revierte cajas) e
+  idempotencia por `local_id`. **Obligatoria**: el frontend siempre manda
+  `p_items` para persistir y `p_local_id`.
+- Al cambiar la firma de un RPC hay que `drop function` primero:
+  `create or replace` no altera la lista de parámetros.
+
+## POS (ventas.html / script.js)
 
 ## POS (ventas.html / script.js)
 
@@ -63,6 +71,15 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   (no por red) van a `kprofit_ventas_fallidas` con el motivo.
   `obtenerUsuario()` permite operar offline si `kprofit_perfil_cache`
   tiene una licencia vigente; también guarda `nombre_negocio` para el ticket.
+- **PWA**: `manifest.json` + `sw.js` (registrado desde supabase-config.js)
+  cachean el app shell y los CDN; sin el SW el modo offline no sobrevive
+  a una recarga. Subir `CACHE_VERSION` en sw.js al cambiar assets.
+- **Cancelación**: botón ✕ por fila en finanzas → RPC `cancelar_venta`
+  (revierte stock si la venta tiene `items`, resta de cajas, marca
+  `cancelada`). Las canceladas se muestran tachadas y no suman al total.
+- **Ventas fallidas**: panel rojo en finanzas lista
+  `kprofit_ventas_fallidas` con opción reintentar (vuelve a la cola) o
+  descartar.
 
 ## Convenciones de commits
 

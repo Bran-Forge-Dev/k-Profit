@@ -242,7 +242,8 @@ async function sincronizarCola() {
             p_cambio: venta.cambio,
             p_fecha: venta.fecha,
             p_detalle: venta.detalle,
-            p_metodos: venta.metodos
+            p_metodos: venta.metodos,
+            p_local_id: venta.local_id
         });
 
         if (error) {
@@ -315,7 +316,8 @@ window.confirmarVenta = async () => {
             p_cambio: venta.cambio,
             p_fecha: venta.fecha,
             p_detalle: venta.detalle,
-            p_metodos: venta.metodos
+            p_metodos: venta.metodos,
+            p_local_id: venta.local_id
         });
 
         if (error) {

@@ -53,8 +53,9 @@ async function cargarFinanzasReales() {
  * 3. RENDERIZADO DE LA INTERFAZ
  */
 function actualizarInterfazFinanzas(ventas) {
-    // 1. Calcular el Total Bruto del día
-    const totalDia = ventas ? ventas.reduce((acc, v) => acc + parseFloat(v.total_venta || 0), 0) : 0;
+    // 1. Calcular el Total Bruto del día (las canceladas no suman)
+    const ventasVigentes = ventas ? ventas.filter(v => !v.cancelada) : [];
+    const totalDia = ventasVigentes.reduce((acc, v) => acc + parseFloat(v.total_venta || 0), 0);
     
     // 2. Cálculos dinámicos para las cajas (40/10/50)
     const montoSurtido = totalDia * 0.40;
@@ -92,6 +93,22 @@ function actualizarInterfazFinanzas(ventas) {
                     ? venta.metodos_pago.map(p => ICONOS_METODO[p.metodo] || '💰').join(' ')
                     : '💵';
 
+                if (venta.cancelada) {
+                    return `
+                        <tr class="border-b border-slate-800/50 opacity-40">
+                            <td class="p-6 text-slate-500 font-mono text-xs">${horaLocal}</td>
+                            <td class="p-6">
+                                <div class="flex flex-col">
+                                    <span class="text-slate-500 font-bold tracking-tight line-through">${concepto}</span>
+                                    <span class="text-[10px] text-red-500 uppercase tracking-tighter font-black">Cancelada · ID: #${venta.id.toString().slice(-5)}</span>
+                                </div>
+                            </td>
+                            <td class="p-6 text-right whitespace-nowrap">
+                                <span class="font-black text-slate-600 font-mono text-lg line-through">$${parseFloat(venta.total_venta).toFixed(2)}</span>
+                            </td>
+                        </tr>`;
+                }
+
                 return `
                     <tr class="border-b border-slate-800/50 hover:bg-slate-800/20 transition-colors group">
                         <td class="p-6 text-slate-500 font-mono text-xs">${horaLocal}</td>
@@ -105,6 +122,8 @@ function actualizarInterfazFinanzas(ventas) {
                             <span class="font-black text-green-400 font-mono text-lg">+$${parseFloat(venta.total_venta).toFixed(2)}</span>
                             <button onclick="reimprimirTicket(${idx})" title="Reimprimir ticket"
                                 class="ml-3 text-slate-600 hover:text-orange-400 text-sm transition-colors">🖨️</button>
+                            <button onclick="cancelarVenta(${venta.id})" title="Cancelar venta (devuelve el stock)"
+                                class="ml-2 text-slate-600 hover:text-red-400 text-sm transition-colors">✕</button>
                         </td>
                     </tr>`;
             }).join('');
@@ -161,6 +180,86 @@ window.exportarReportePDF = async function() {
     }
 
     doc.save(`Reporte_Finanzas_${fecha}.pdf`);
+};
+
+/**
+ * 4.4 CANCELAR VENTA — revierte stock y cajas vía RPC atómico
+ * (ver supabase/cancelar-venta.sql)
+ */
+window.cancelarVenta = async (ventaId) => {
+    const venta = ventasCache.find(v => v.id === ventaId);
+    if (!venta) return;
+    const tieneItems = Array.isArray(venta.items) && venta.items.length > 0;
+    const aviso = tieneItems
+        ? 'Se devolverán los insumos al stock y se restará de las cajas.'
+        : 'Esta venta no tiene items guardados: solo se restará de las cajas, el stock NO se ajustará.';
+
+    if (!confirm(`¿Cancelar la venta #${ventaId} por $${parseFloat(venta.total_venta).toFixed(2)}?\n\n${aviso}`)) return;
+
+    const { error } = await supabase.rpc('cancelar_venta', { p_venta_id: ventaId });
+    if (error) {
+        console.error('Error al cancelar:', error.message);
+        return alert('No se pudo cancelar la venta: ' + error.message);
+    }
+    cargarFinanzasReales();
+};
+
+/**
+ * 4.4b VENTAS FALLIDAS (cola offline rechazada por la BD)
+ * Las lee script.js en ventas.html al sincronizar; aquí se muestran
+ * para que no se pierdan en silencio.
+ */
+const LS_FALLIDAS = 'kprofit_ventas_fallidas';
+const LS_COLA = 'kprofit_cola_ventas';
+
+function obtenerFallidas() {
+    try { return JSON.parse(localStorage.getItem(LS_FALLIDAS)) || []; }
+    catch { return []; }
+}
+
+function renderFallidas() {
+    const panel = document.getElementById('panel-fallidas');
+    const lista = document.getElementById('lista-fallidas');
+    if (!panel || !lista) return;
+
+    const fallidas = obtenerFallidas();
+    if (fallidas.length === 0) { panel.classList.add('hidden'); return; }
+
+    panel.classList.remove('hidden');
+    lista.innerHTML = fallidas.map((v, i) => `
+        <div class="flex flex-wrap items-center gap-3 bg-slate-950/60 border border-red-500/20 rounded-2xl p-4">
+            <div class="flex-1 min-w-[200px]">
+                <p class="text-white font-bold text-sm">${v.detalle || 'Venta offline'}</p>
+                <p class="text-[10px] text-red-400 uppercase tracking-tight font-mono">${v.motivo || 'rechazada por la base de datos'}</p>
+            </div>
+            <span class="font-mono font-black text-red-300">$${parseFloat(v.total).toFixed(2)}</span>
+            <button onclick="reintentarVentaFallida(${i})" class="text-[10px] font-black uppercase tracking-widest bg-orange-600/20 text-orange-400 hover:bg-orange-600/40 px-3 py-2 rounded-xl transition-colors">Reintentar</button>
+            <button onclick="descartarVentaFallida(${i})" class="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-red-400 px-3 py-2 transition-colors">Descartar</button>
+        </div>`).join('');
+}
+
+window.reintentarVentaFallida = (idx) => {
+    const fallidas = obtenerFallidas();
+    const venta = fallidas[idx];
+    if (!venta) return;
+    // La regresa a la cola del POS; se sincroniza al entrar a Ventas
+    const cola = JSON.parse(localStorage.getItem(LS_COLA) || '[]');
+    cola.push(venta);
+    localStorage.setItem(LS_COLA, JSON.stringify(cola));
+    fallidas.splice(idx, 1);
+    localStorage.setItem(LS_FALLIDAS, JSON.stringify(fallidas));
+    renderFallidas();
+    alert('La venta regresó a la cola. Abre la página de Ventas para sincronizarla.');
+};
+
+window.descartarVentaFallida = (idx) => {
+    const fallidas = obtenerFallidas();
+    const venta = fallidas[idx];
+    if (!venta) return;
+    if (!confirm(`¿Descartar la venta "${venta.detalle}" por $${parseFloat(venta.total).toFixed(2)}?\n\nNo se registrará en la base de datos.`)) return;
+    fallidas.splice(idx, 1);
+    localStorage.setItem(LS_FALLIDAS, JSON.stringify(fallidas));
+    renderFallidas();
 };
 
 /**
@@ -228,4 +327,5 @@ document.addEventListener('DOMContentLoaded', () => {
         selectorFecha.value = obtenerFechaLocalActual();
     }
     cargarFinanzasReales();
+    renderFallidas();
 });
