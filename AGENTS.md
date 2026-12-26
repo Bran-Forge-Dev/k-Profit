@@ -53,13 +53,24 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   en dev_ventas, RPC `cancelar_venta` (devuelve stock + revierte cajas) e
   idempotencia por `local_id`. **Obligatoria**: el frontend siempre manda
   `p_items` para persistir y `p_local_id`.
+- `supabase/roles.sql`: migración para roles admin/cajero.
+  `perfiles.rol` + `perfiles.negocio_id`; `public.mi_negocio()`
+  (security definer) es el id del negocio real que operan las
+  políticas RLS y los RPCs. Convertir usuario en cajero =
+  `update perfiles set rol='cajero', negocio_id='UUID_DUENO'`.
+  La licencia siempre se valida contra el dueño. **Obligatoria**:
+  sin ella las consultas por `user.negocioId` fallan.
 - Al cambiar la firma de un RPC hay que `drop function` primero:
   `create or replace` no altera la lista de parámetros.
 
 ## POS (ventas.html / script.js)
 
-## POS (ventas.html / script.js)
-
+- **Roles**: `user.negocioId` (no `user.id`) es el id correcto para
+  filtrar datos — para un cajero es el id del dueño. `user.rol` es
+  'admin'|'cajero'; un cajero solo puede estar en ventas.html
+  (redirección en `obtenerUsuario()`) y el nav se le oculta solo.
+  La restricción es de interfaz; el RLS le da al cajero los mismos
+  permisos sobre los datos del negocio que al dueño.
 - **Pagos mixtos**: efectivo / transferencia / tarjeta en una sola venta.
   `pago_con` = suma entregada, `cambio` = sobra solo de la parte en efectivo
   (tarjeta/transferencia nunca generan cambio). Desglose en `metodos_pago`.

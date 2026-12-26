@@ -18,7 +18,7 @@ async function pintarTablaAdmin() {
     const { data: productos, error } = await supabase
         .from('dev_productos')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', user.negocioId)
         .order('created_at', { ascending: false });
 
     if (error) {
@@ -95,10 +95,10 @@ window.guardarNuevoProducto = async function() {
             .from('dev_productos')
             .update(datos)
             .eq('id', editandoProductoId)
-            .eq('user_id', user.id));
+            .eq('user_id', user.negocioId));
     } else {
         // INSERT: nuevo producto vinculado al user_id
-        datos.user_id = user.id;
+        datos.user_id = user.negocioId;
         ({ error } = await supabase.from('dev_productos').insert([datos]));
     }
 
@@ -124,7 +124,7 @@ window.eliminarProducto = async function(id) {
             .from('dev_productos')
             .delete()
             .eq('id', id)
-            .eq('user_id', user.id); // Doble verificación de seguridad
+            .eq('user_id', user.negocioId); // Doble verificación de seguridad
 
         if (error) {
             alert("Error al eliminar: " + error.message);
@@ -204,7 +204,7 @@ async function pintarCuenta() {
     const { data: perfil } = await supabase
         .from('perfiles')
         .select('nombre_negocio')
-        .eq('id', user.id)
+        .eq('id', user.negocioId)
         .single();
 
     const elNegocio = document.getElementById('cuenta-negocio');

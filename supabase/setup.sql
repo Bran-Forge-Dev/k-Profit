@@ -114,10 +114,13 @@ create table perfiles (
     fecha_vencimiento date not null,
     nombre_negocio    text,
     whatsapp          text,
+    rol               text default 'admin',      -- 'admin' | 'cajero'
+    negocio_id        uuid,                      -- cajero -> id del dueño
     created_at        timestamptz default now()
 );
 
--- RLS: cada usuario solo ve y modifica sus propios datos
+-- RLS: cada usuario solo ve y modifica los datos de su negocio.
+-- mi_negocio() devuelve el dueño si el usuario es cajero (ver roles.sql).
 alter table dev_productos          enable row level security;
 alter table dev_insumos            enable row level security;
 alter table dev_recetas            enable row level security;
@@ -126,28 +129,49 @@ alter table dev_cortes             enable row level security;
 alter table dev_cajas_financieras  enable row level security;
 alter table perfiles               enable row level security;
 
--- Dueño de la fila + licencia vigente (ver rls-licencias.sql)
-create policy "owner" on dev_productos for all
-    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
-    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
-create policy "owner" on dev_insumos for all
-    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
-    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
-create policy "owner" on dev_recetas for all
-    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
-    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
-create policy "owner" on dev_ventas for all
-    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
-    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
-create policy "owner" on dev_cortes for all
-    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
-    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
-create policy "owner" on dev_cajas_financieras for all
-    using (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date))
-    with check (auth.uid() = user_id and exists (select 1 from perfiles p where p.id = auth.uid() and p.fecha_vencimiento >= current_date));
+create or replace function public.mi_negocio()
+returns uuid
+language sql
+security definer set search_path = public
+stable
+as $$
+    select coalesce(
+        (select negocio_id from perfiles where id = auth.uid()),
+        auth.uid()
+    );
+$$;
 
--- El perfil solo se puede leer, nunca editar (para que nadie se renueve solo)
-create policy "own_profile_read" on perfiles for select using (auth.uid() = id);
+revoke all on function public.mi_negocio() from public;
+grant execute on function public.mi_negocio() to authenticated;
+
+-- Dueño de la fila (o su negocio) + licencia vigente DEL DUEÑO
+do $$
+declare
+    t text;
+    tablas text[] := array[
+        'dev_productos', 'dev_insumos', 'dev_recetas',
+        'dev_ventas', 'dev_cortes', 'dev_cajas_financieras'
+    ];
+begin
+    foreach t in array tablas loop
+        execute format(
+            'create policy "owner" on %I for all
+             using (user_id = public.mi_negocio()
+                and exists (select 1 from perfiles p
+                            where p.id = public.mi_negocio()
+                              and p.fecha_vencimiento >= current_date))
+             with check (user_id = public.mi_negocio()
+                and exists (select 1 from perfiles p
+                            where p.id = public.mi_negocio()
+                              and p.fecha_vencimiento >= current_date))',
+            t
+        );
+    end loop;
+end $$;
+
+-- El perfil solo se puede leer (el propio + el del dueño), nunca editar
+create policy "own_and_owner" on perfiles for select
+    using (id = auth.uid() or id = public.mi_negocio());
 
 -- Perfil automático con 30 días al crear un usuario en Auth
 create or replace function public.crear_perfil_nuevo_usuario()
@@ -156,21 +180,27 @@ language plpgsql
 security definer set search_path = public
 as $$
 begin
-    insert into public.perfiles (id, fecha_vencimiento, nombre_negocio, whatsapp)
+    insert into public.perfiles (id, fecha_vencimiento, nombre_negocio, whatsapp, rol, negocio_id)
     values (
         new.id,
         current_date + 30,
         new.raw_user_meta_data->>'nombre_negocio',
-        new.raw_user_meta_data->>'whatsapp'
+        new.raw_user_meta_data->>'whatsapp',
+        coalesce(new.raw_user_meta_data->>'rol', 'admin'),
+        (new.raw_user_meta_data->>'negocio_id')::uuid
     )
     on conflict (id) do nothing;
 
-    insert into public.dev_cajas_financieras (user_id, nombre, porcentaje, saldo_acumulado)
-    values
-        (new.id, 'Surtido', 40, 0),
-        (new.id, 'Gastos',  10, 0),
-        (new.id, 'Salario', 50, 0)
-    on conflict do nothing;
+    -- Las cajas 40/10/50 solo se crean para negocios (admin);
+    -- un cajero opera las de su dueño, no necesita propias.
+    if coalesce(new.raw_user_meta_data->>'rol', 'admin') = 'admin' then
+        insert into public.dev_cajas_financieras (user_id, nombre, porcentaje, saldo_acumulado)
+        values
+            (new.id, 'Surtido', 40, 0),
+            (new.id, 'Gastos',  10, 0),
+            (new.id, 'Salario', 50, 0)
+        on conflict do nothing;
+    end if;
 
     return new;
 end $$;
@@ -215,11 +245,14 @@ as $$
 declare
     item jsonb;
     ing  record;
-    v_user uuid := auth.uid();
+    v_user uuid;
 begin
-    if v_user is null then
+    if auth.uid() is null then
         raise exception 'No autenticado';
     end if;
+
+    -- El negocio real: el dueño si es cajero, el propio si es admin
+    v_user := public.mi_negocio();
 
     -- Reintento de sincronización offline: ya existe, no duplicar
     if p_local_id is not null and exists (
@@ -268,11 +301,13 @@ declare
     v_venta record;
     item    jsonb;
     ing     record;
-    v_user  uuid := auth.uid();
+    v_user  uuid;
 begin
-    if v_user is null then
+    if auth.uid() is null then
         raise exception 'No autenticado';
     end if;
+
+    v_user := public.mi_negocio();
 
     select * into v_venta
     from dev_ventas

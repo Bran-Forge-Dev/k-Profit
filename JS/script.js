@@ -7,7 +7,7 @@ var ultimaVenta = null;           // snapshot de la última venta (para reimprim
 var usuarioCache = null;
 
 // Claves de localStorage (offline)
-const LS_CATALOGO = 'kprofit_catalogo_';   // + user.id
+const LS_CATALOGO = 'kprofit_catalogo_';   // + user.negocioId
 const LS_COLA = 'kprofit_cola_ventas';     // ventas pendientes de sincronizar
 const LS_FALLIDAS = 'kprofit_ventas_fallidas';
 const LS_PERFIL = 'kprofit_perfil_cache';  // lo escribe obtenerUsuario() en supabase-config.js
@@ -54,12 +54,12 @@ async function cargarCatalogoDinamico() {
     const { data: productos, error } = await supabase
         .from('dev_productos')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', user.negocioId)
         .order('nombre', { ascending: true });
 
     if (error) {
         console.error('Error al cargar catálogo:', error.message);
-        const cache = localStorage.getItem(LS_CATALOGO + user.id);
+        const cache = localStorage.getItem(LS_CATALOGO + user.negocioId);
         if (cache) {
             pintarProductos(JSON.parse(cache));
             actualizarBadgeOffline();
@@ -69,7 +69,7 @@ async function cargarCatalogoDinamico() {
         return;
     }
 
-    localStorage.setItem(LS_CATALOGO + user.id, JSON.stringify(productos));
+    localStorage.setItem(LS_CATALOGO + user.negocioId, JSON.stringify(productos));
     pintarProductos(productos);
 }
 

@@ -21,7 +21,7 @@ async function cargarDatosInventario() {
     const { data: insumos, error: errI } = await supabase
         .from('dev_insumos')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', user.negocioId)
         .order('nombre', { ascending: true });
 
     // B. Traer Recetas vinculadas
@@ -34,13 +34,13 @@ async function cargarDatosInventario() {
             insumo_id,
             dev_insumos (nombre, costo_unitario, unidad)
         `)
-        .eq('user_id', user.id);
+        .eq('user_id', user.negocioId);
 
     // C. Traer Productos para el selector de márgenes
     const { data: productos, error: errP } = await supabase
         .from('dev_productos')
         .select('id, nombre')
-        .eq('user_id', user.id)
+        .eq('user_id', user.negocioId)
         .order('nombre', { ascending: true });
 
     if (errI || errR || errP) return console.error("Error cargando datos de inventario");
@@ -113,7 +113,7 @@ window.actualizarAnalisisMargen = async function() {
         return;
     }
 
-    const { data: producto } = await supabase.from('dev_productos').select('precio_venta').eq('id', productoId).eq('user_id', user.id).single();
+    const { data: producto } = await supabase.from('dev_productos').select('precio_venta').eq('id', productoId).eq('user_id', user.negocioId).single();
 
     const ingredientes = recetasDB.filter(r => r.producto_id === productoId);
 
@@ -193,7 +193,7 @@ window.agregarIngredienteReceta = async function() {
     }
 
     const { error } = await supabase.from('dev_recetas').insert([{
-        user_id: user.id,
+        user_id: user.negocioId,
         producto_id: productoId,
         insumo_id: insumoId,
         cantidad_necesaria: cantidad
@@ -214,7 +214,7 @@ window.eliminarIngredienteReceta = async function(recetaId) {
         .from('dev_recetas')
         .delete()
         .eq('id', recetaId)
-        .eq('user_id', user.id);
+        .eq('user_id', user.negocioId);
 
     if (error) {
         alert("Error al quitar ingrediente: " + error.message);
@@ -273,11 +273,11 @@ window.guardarInsumo = async function() {
                 stock_actual: itemActual.stock_actual + s 
             })
             .eq('id', editandoId)
-            .eq('user_id', user.id);
+            .eq('user_id', user.negocioId);
         if (error) alert("Error al actualizar");
     } else {
         await supabase.from('dev_insumos').insert([{ 
-            user_id: user.id,
+            user_id: user.negocioId,
             nombre: n, 
             unidad: u, 
             costo_unitario: c, 

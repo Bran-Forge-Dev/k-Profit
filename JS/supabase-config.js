@@ -111,7 +111,7 @@ async function obtenerUsuario() {
     }
 
     // select('*') en vez de columnas fijas: si el proyecto corre un
-    // esquema viejo sin nombre_negocio/whatsapp, la consulta no truena
+    // esquema viejo sin nombre_negocio/rol/negocio_id, no truena
     const { data: perfil, error: errPerfil } = await supabase
         .from('perfiles')
         .select('*')
@@ -130,8 +130,23 @@ async function obtenerUsuario() {
         return null;
     }
 
+    const rol = perfil?.rol || 'admin';
+    const negocioId = perfil?.negocio_id || user.id;
+
+    // La licencia SIEMPRE es la del dueño del negocio; un cajero no
+    // depende de su propia fecha de vencimiento.
+    let licencia = perfil;
+    if (negocioId !== user.id) {
+        const { data: perfilDueno } = await supabase
+            .from('perfiles')
+            .select('fecha_vencimiento, nombre_negocio')
+            .eq('id', negocioId)
+            .single();
+        licencia = perfilDueno ? { ...perfilDueno, fecha_vencimiento: perfilDueno.fecha_vencimiento } : null;
+    }
+
     const hoy = new Date().toISOString().slice(0, 10);
-    if (!perfil || perfil.fecha_vencimiento < hoy) {
+    if (!licencia || licencia.fecha_vencimiento < hoy) {
         alert('Tu acceso venció o está suspendido. Contacta a soporte para renovar tu licencia.');
         await supabase.auth.signOut();
         window.location.href = '../index.html';
@@ -139,14 +154,38 @@ async function obtenerUsuario() {
     }
 
     // Caché para modo offline y datos del ticket (nombre del negocio)
+    const nombreNegocio = licencia.nombre_negocio ?? perfil?.nombre_negocio ?? null;
     localStorage.setItem('kprofit_perfil_cache', JSON.stringify({
         id: user.id,
-        fecha_vencimiento: perfil.fecha_vencimiento,
-        nombre_negocio: perfil.nombre_negocio || null
+        negocioId: negocioId,
+        rol: rol,
+        fecha_vencimiento: licencia.fecha_vencimiento,
+        nombre_negocio: nombreNegocio
     }));
 
+    // Un cajero solo opera el POS; cualquier otra página lo regresa a ventas
+    if (rol === 'cajero' && !window.location.pathname.endsWith('ventas.html')) {
+        window.location.href = 'ventas.html';
+        return null;
+    }
+
+    user.negocioId = negocioId;
+    user.rol = rol;
     return user;
 }
+
+// Oculta los módulos de admin si el usuario en caché es cajero.
+// Corre sola en todas las páginas al cargar el DOM.
+document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const cache = JSON.parse(localStorage.getItem('kprofit_perfil_cache'));
+        if (cache && cache.rol === 'cajero') {
+            document.querySelectorAll('nav a').forEach(link => {
+                if (!link.getAttribute('href').includes('ventas.html')) link.style.display = 'none';
+            });
+        }
+    } catch (e) { /* sin caché aún */ }
+});
 
 // Licencia validada en una sesión anterior: permite operar sin internet
 // mientras la fecha de vencimiento en caché siga vigente.
@@ -155,7 +194,11 @@ function usuarioOfflineCacheado(uid) {
         const cache = JSON.parse(localStorage.getItem('kprofit_perfil_cache'));
         const hoy = new Date().toISOString().slice(0, 10);
         if (cache && cache.id === uid && cache.fecha_vencimiento >= hoy) {
-            return { id: uid };
+            if (cache.rol === 'cajero' && !window.location.pathname.endsWith('ventas.html')) {
+                window.location.href = 'ventas.html';
+                return null;
+            }
+            return { id: uid, negocioId: cache.negocioId || uid, rol: cache.rol || 'admin' };
         }
     } catch (e) { /* caché corrupto */ }
     alert('Sin conexión y sin una licencia verificada en este dispositivo. Conecta a internet para continuar.');

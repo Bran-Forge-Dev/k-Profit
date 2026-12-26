@@ -38,7 +38,7 @@ async function cargarFinanzasReales() {
     const { data: ventas, error: errV } = await supabase
         .from('dev_ventas')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', user.negocioId)
         .gte('fecha', `${fechaFiltro}T00:00:00Z`)
         .lte('fecha', `${fechaFiltro}T23:59:59Z`)
         .order('fecha', { ascending: false });
@@ -344,7 +344,7 @@ window.guardarCorte = async () => {
     if (isNaN(declarado)) return alert('Escribe cuánto efectivo contaste.');
 
     const { error } = await supabase.from('dev_cortes').insert({
-        user_id: user.id,
+        user_id: user.negocioId,
         total_ventas: corteResumen.totalDia,
         num_ventas: corteResumen.numVentas,
         desglose: {
@@ -402,7 +402,7 @@ async function cargarUltimoCorte() {
     const { data: corte } = await supabase
         .from('dev_cortes')
         .select('fecha, diferencia')
-        .eq('user_id', user.id)
+        .eq('user_id', user.negocioId)
         .order('fecha', { ascending: false })
         .limit(1)
         .maybeSingle();
