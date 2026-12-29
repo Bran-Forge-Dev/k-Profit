@@ -14,7 +14,7 @@
  * que los clientes recarguen el caché.
  */
 
-const CACHE_VERSION = 'kprofit-v1';
+const CACHE_VERSION = 'kprofit-v2';
 
 const SHELL = [
     '/',
@@ -31,7 +31,8 @@ const SHELL = [
     '/JS/inventario.js',
     '/JS/finanzas.js',
     '/JS/configuracion.js',
-    '/imagenes/k-profit.png'
+    '/imagenes/icon-512.png',
+    '/imagenes/icon-192.png'
 ];
 
 // CDNs que la app necesita offline (se cachean en runtime al primer uso)
