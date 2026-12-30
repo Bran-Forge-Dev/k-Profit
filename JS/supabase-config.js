@@ -211,9 +211,23 @@ function aplicarBranding(cache) {
                 ? `<img src="${cache.logo_url}" alt="" class="w-9 h-9 rounded-xl object-cover bg-slate-800 shrink-0">`
                 : '') +
             (cache.nombre_negocio
-                ? `<span class="hidden md:inline font-black text-white text-xs md:text-sm uppercase italic tracking-tight truncate">${cache.nombre_negocio}</span>`
+                ? `<span class="marca-nombre font-black text-white text-xs md:text-sm uppercase italic tracking-tight truncate">${cache.nombre_negocio}</span>`
                 : '');
         nav.prepend(span);
+
+        // Si la marca se encima del primer link (nav muy lleno), se
+        // degrada: primero solo el logo, y si aún así choca, nada.
+        requestAnimationFrame(() => {
+            const link = nav.querySelector('a');
+            if (!link) return;
+            if (span.getBoundingClientRect().right > link.getBoundingClientRect().left - 8) {
+                const nombre = span.querySelector('.marca-nombre');
+                if (nombre) nombre.classList.add('hidden');
+                if (span.getBoundingClientRect().right > link.getBoundingClientRect().left - 8) {
+                    span.classList.add('hidden');
+                }
+            }
+        });
     }
 }
 
