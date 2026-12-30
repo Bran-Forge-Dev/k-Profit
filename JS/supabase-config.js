@@ -215,17 +215,25 @@ function aplicarBranding(cache) {
                 : '');
         nav.prepend(span);
 
-        // Si la marca se encima del primer link (nav muy lleno), se
-        // degrada: primero solo el logo, y si aún así choca, nada.
+        // Si la marca se encima de algun elemento del nav (links o el
+        // boton Salir), se degrada: primero solo el logo; si sigue
+        // chocando, se integra al flujo flex como primer elemento.
         requestAnimationFrame(() => {
-            const link = nav.querySelector('a');
-            if (!link) return;
-            if (span.getBoundingClientRect().right > link.getBoundingClientRect().left - 8) {
+            const choca = () => [...nav.children].some(el => {
+                if (el === span) return false;
+                const r = el.getBoundingClientRect();
+                const b = span.getBoundingClientRect();
+                return b.right > r.left + 4 && b.left < r.right - 4
+                    && b.bottom > r.top + 4 && b.top < r.bottom - 4;
+            });
+            if (choca()) {
                 const nombre = span.querySelector('.marca-nombre');
                 if (nombre) nombre.classList.add('hidden');
-                if (span.getBoundingClientRect().right > link.getBoundingClientRect().left - 8) {
-                    span.classList.add('hidden');
-                }
+            }
+            if (choca()) {
+                span.className = 'marca-negocio flex items-center gap-2 min-w-0 max-w-[40%]';
+                const nombre = span.querySelector('.marca-nombre');
+                if (nombre) nombre.classList.remove('hidden');
             }
         });
     }
