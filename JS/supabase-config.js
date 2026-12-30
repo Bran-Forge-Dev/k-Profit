@@ -139,7 +139,7 @@ async function obtenerUsuario() {
     if (negocioId !== user.id) {
         const { data: perfilDueno } = await supabase
             .from('perfiles')
-            .select('fecha_vencimiento, nombre_negocio')
+            .select('*')
             .eq('id', negocioId)
             .single();
         licencia = perfilDueno ? { ...perfilDueno, fecha_vencimiento: perfilDueno.fecha_vencimiento } : null;
@@ -160,7 +160,9 @@ async function obtenerUsuario() {
         negocioId: negocioId,
         rol: rol,
         fecha_vencimiento: licencia.fecha_vencimiento,
-        nombre_negocio: nombreNegocio
+        nombre_negocio: nombreNegocio,
+        logo_url: licencia.logo_url ?? perfil?.logo_url ?? null,
+        color_marca: licencia.color_marca ?? perfil?.color_marca ?? null
     }));
 
     // Un cajero solo opera el POS; cualquier otra página lo regresa a ventas
@@ -174,7 +176,8 @@ async function obtenerUsuario() {
     return user;
 }
 
-// Oculta los módulos de admin si el usuario en caché es cajero.
+// Oculta los módulos de admin si el usuario en caché es cajero,
+// y aplica el branding (logo + color) del negocio.
 // Corre sola en todas las páginas al cargar el DOM.
 document.addEventListener('DOMContentLoaded', () => {
     try {
@@ -184,8 +187,62 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!link.getAttribute('href').includes('ventas.html')) link.style.display = 'none';
             });
         }
+        if (cache) aplicarBranding(cache);
     } catch (e) { /* sin caché aún */ }
 });
+
+/**
+ * WHITE-LABEL: logo y color del negocio, leídos del caché del perfil.
+ * El color se aplica remapeando las utilidades naranjas de Tailwind a
+ * la marca del cliente; el logo+nombre van al inicio del nav.
+ */
+function aplicarBranding(cache) {
+    if (cache.color_marca) aplicarColorMarca(cache.color_marca);
+
+    const nav = document.querySelector('nav');
+    if (nav && (cache.logo_url || cache.nombre_negocio) && !nav.querySelector('.marca-negocio')) {
+        const span = document.createElement('span');
+        span.className = 'marca-negocio flex items-center gap-2 mr-auto min-w-0';
+        span.innerHTML =
+            (cache.logo_url
+                ? `<img src="${cache.logo_url}" alt="" class="w-9 h-9 rounded-xl object-cover bg-slate-800 shrink-0">`
+                : '') +
+            (cache.nombre_negocio
+                ? `<span class="font-black text-white text-xs md:text-sm uppercase italic tracking-tight truncate">${cache.nombre_negocio}</span>`
+                : '');
+        nav.prepend(span);
+    }
+}
+
+// Remapea los naranjas de Tailwind al color de la marca.
+// hex claro/oscuro se derivan mezclando con blanco/negro.
+function aplicarColorMarca(hex) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    const claro = mezclarColor(hex, '#ffffff', 0.18);
+    const st = document.createElement('style');
+    st.id = 'estilo-marca';
+    st.textContent = `
+        .text-orange-500, .text-orange-600 { color: ${hex} !important; }
+        .text-orange-400 { color: ${claro} !important; }
+        .bg-orange-600 { background-color: ${hex} !important; }
+        .bg-orange-500 { background-color: ${claro} !important; }
+        .border-orange-500, .border-orange-600 { border-color: ${hex} !important; }
+        .hover\\:bg-orange-500:hover { background-color: ${claro} !important; }
+        .hover\\:bg-orange-600:hover { background-color: ${hex} !important; }
+        .hover\\:text-orange-500:hover { color: ${hex} !important; }
+        .focus\\:border-orange-500:focus { border-color: ${hex} !important; }
+        .shadow-orange-900\\/20 { --tw-shadow-color: ${hex}40 !important; }
+    `;
+    document.head.appendChild(st);
+}
+
+function mezclarColor(hex, otro, t) {
+    const a = parseInt(hex.slice(1), 16), b = parseInt(otro.slice(1), 16);
+    const r = Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
+    const g = Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
+    const bl = Math.round((a & 255) * (1 - t) + (b & 255) * t);
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1);
+}
 
 // Licencia validada en una sesión anterior: permite operar sin internet
 // mientras la fecha de vencimiento en caché siga vigente.

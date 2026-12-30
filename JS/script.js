@@ -416,6 +416,13 @@ function obtenerNombreNegocio() {
     } catch { return 'K-PROFIT'; }
 }
 
+function obtenerLogoNegocio() {
+    try {
+        const perfil = JSON.parse(localStorage.getItem(LS_PERFIL));
+        return perfil?.logo_url || null;
+    } catch { return null; }
+}
+
 function construirTicket(venta) {
     const lineas = venta.lineas || [{ nombre: venta.detalle, precio: venta.total, cantidad: 1 }];
     const fecha = new Date(venta.fecha);
@@ -423,7 +430,9 @@ function construirTicket(venta) {
         .map(p => `<div class="t-fila"><span>${NOMBRES_METODO[p.metodo] || p.metodo}</span><span>$${p.monto.toFixed(2)}</span></div>`)
         .join('');
 
+    const logo = obtenerLogoNegocio();
     document.getElementById('ticket-impresion').innerHTML = `
+        ${logo ? `<div class="t-centro"><img src="${logo}" style="width:48px;height:48px;object-fit:cover;margin:0 auto 4px;border-radius:6px;" alt=""></div>` : ''}
         <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Ticket de venta</div>
         <div class="t-linea"></div>
         <div>${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>

@@ -14,7 +14,7 @@
  * que los clientes recarguen el caché.
  */
 
-const CACHE_VERSION = 'kprofit-v2';
+const CACHE_VERSION = 'kprofit-v3';
 
 const SHELL = [
     '/',

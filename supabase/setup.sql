@@ -117,6 +117,8 @@ create table perfiles (
     whatsapp          text,
     rol               text default 'admin',      -- 'admin' | 'cajero'
     negocio_id        uuid,                      -- cajero -> id del dueño
+    logo_url          text,                      -- white-label (ver branding.sql)
+    color_marca       text,
     created_at        timestamptz default now()
 );
 
@@ -170,9 +172,36 @@ begin
     end loop;
 end $$;
 
--- El perfil solo se puede leer (el propio + el del dueño), nunca editar
+-- El perfil se puede leer (el propio + el del dueño) y editar solo
+-- en columnas de branding/contacto — nunca rol ni fecha_vencimiento.
 create policy "own_and_owner" on perfiles for select
     using (id = auth.uid() or id = public.mi_negocio());
+
+revoke update on public.perfiles from authenticated;
+revoke update on public.perfiles from anon;
+grant update (nombre_negocio, whatsapp, logo_url, color_marca)
+    on public.perfiles to authenticated;
+
+create policy "own_profile_update" on perfiles for update
+    using (id = auth.uid())
+    with check (id = auth.uid());
+
+-- Bucket público para logos de marca (escritura solo en carpeta propia)
+insert into storage.buckets (id, name, public)
+values ('logos', 'logos', true)
+on conflict (id) do nothing;
+
+create policy "logos_lectura" on storage.objects for select
+    using (bucket_id = 'logos');
+create policy "logos_escritura" on storage.objects for insert
+    with check (bucket_id = 'logos'
+                and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "logos_update" on storage.objects for update
+    using (bucket_id = 'logos'
+           and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "logos_borra" on storage.objects for delete
+    using (bucket_id = 'logos'
+           and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- Perfil automático con 30 días al crear un usuario en Auth
 create or replace function public.crear_perfil_nuevo_usuario()

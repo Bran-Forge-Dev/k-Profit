@@ -432,6 +432,13 @@ function obtenerNombreNegocio() {
     } catch { return 'K-PROFIT'; }
 }
 
+function obtenerLogoNegocio() {
+    try {
+        const perfil = JSON.parse(localStorage.getItem('kprofit_perfil_cache'));
+        return perfil?.logo_url || null;
+    } catch { return null; }
+}
+
 window.reimprimirTicket = (idx) => {
     const venta = ventasCache[idx];
     if (!venta) return;
@@ -444,7 +451,9 @@ window.reimprimirTicket = (idx) => {
         ? venta.metodos_pago
         : [{ metodo: 'efectivo', monto: parseFloat(venta.pago_con) || total }];
 
+    const logo = obtenerLogoNegocio();
     document.getElementById('ticket-impresion').innerHTML = `
+        ${logo ? `<div class="t-centro"><img src="${logo}" style="width:48px;height:48px;object-fit:cover;margin:0 auto 4px;border-radius:6px;" alt=""></div>` : ''}
         <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Reimpresión de ticket</div>
         <div class="t-linea"></div>
         <div>${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · Venta #${venta.id}</div>

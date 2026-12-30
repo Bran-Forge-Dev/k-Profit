@@ -55,6 +55,11 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   `p_items` para persistir y `p_local_id`.
 - `supabase/descuentos.sql`: `dev_ventas.descuento` + `p_descuento` en
   registrar_venta. `total_venta` = lo cobrado; subtotal = total + descuento.
+- `supabase/branding.sql`: white-label self-service. `perfiles.logo_url`
+  + `perfiles.color_marca`, política UPDATE en perfiles limitada a la
+  fila propia y grant solo a columnas de branding (rol y
+  fecha_vencimiento quedan fuera del alcance de la API). Bucket
+  `logos` en Storage: lectura pública, escritura en carpeta `<uid>/`.
 - `supabase/roles.sql`: migración para roles admin/cajero.
   `perfiles.rol` + `perfiles.negocio_id`; `public.mi_negocio()`
   (security definer) es el id del negocio real que operan las
@@ -100,6 +105,12 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   Finanzas muestra totales por método del día; el corte compara
   efectivo esperado (entregado − cambio) vs. contado y se imprime
   con la misma plantilla térmica.
+- **White-label**: `perfiles.logo_url/color_marca` se guardan en el
+  caché del perfil (`kprofit_perfil_cache`); `aplicarBranding()` en
+  supabase-config.js remapea las utilidades naranjas de Tailwind al
+  color de marca y pone logo+nombre al inicio del nav. El logo sale
+  también en el encabezado del ticket. Se edita en Configuración
+  ("Mi Marca"); el logo se sube a Storage `logos/<negocioId>/`.
 
 ## Inventario (inventario.html / inventario.js)
 

@@ -193,6 +193,98 @@ window.pintarEmojis = function(categoria) {
 };
 
 /**
+ * 4.55 MI MARCA (white-label self-service)
+ * nombre_negocio + logo (Supabase Storage 'logos') + color_marca
+ * se guardan en perfiles; el resto del sistema los lee del caché
+ * que arma obtenerUsuario() en supabase-config.js.
+ */
+var logoPendiente = null; // url del logo recién subido, aún no guardado
+
+async function pintarMarca() {
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const { data: perfil } = await supabase
+        .from('perfiles')
+        .select('*')
+        .eq('id', user.negocioId)
+        .single();
+
+    if (!perfil) return;
+    document.getElementById('marca-nombre').value = perfil.nombre_negocio || '';
+    document.getElementById('marca-color').value = perfil.color_marca || '#ea580c';
+    mostrarLogoPreview(perfil.logo_url);
+}
+
+function mostrarLogoPreview(url) {
+    const img = document.getElementById('marca-preview');
+    const ph = document.getElementById('marca-sin-logo');
+    if (url) {
+        img.src = url;
+        img.classList.remove('hidden');
+        ph.classList.add('hidden');
+    } else {
+        img.classList.add('hidden');
+        ph.classList.remove('hidden');
+    }
+}
+
+window.subirLogo = async function(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) return alert('La imagen no debe pasar de 1MB');
+
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+    const path = `${user.negocioId}/logo.${ext}`;
+
+    const { error } = await supabase.storage
+        .from('logos')
+        .upload(path, file, { upsert: true, contentType: file.type });
+
+    if (error) return alert('Error al subir el logo: ' + error.message);
+
+    // ?v= rompe el caché del navegador al reusar el mismo nombre
+    const { data } = supabase.storage.from('logos').getPublicUrl(path);
+    logoPendiente = data.publicUrl + '?v=' + Date.now();
+    mostrarLogoPreview(logoPendiente);
+};
+
+window.guardarMarca = async function() {
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const nombre = document.getElementById('marca-nombre').value.trim();
+    const color = document.getElementById('marca-color').value;
+
+    const { error } = await supabase
+        .from('perfiles')
+        .update({
+            nombre_negocio: nombre || null,
+            color_marca: color,
+            ...(logoPendiente ? { logo_url: logoPendiente } : {})
+        })
+        .eq('id', user.negocioId);
+
+    if (error) return alert('Error al guardar: ' + error.message);
+
+    // Actualiza el caché para que la marca se vea sin re-login
+    try {
+        const cache = JSON.parse(localStorage.getItem('kprofit_perfil_cache')) || {};
+        cache.nombre_negocio = nombre || cache.nombre_negocio;
+        cache.color_marca = color;
+        if (logoPendiente) cache.logo_url = logoPendiente;
+        localStorage.setItem('kprofit_perfil_cache', JSON.stringify(cache));
+    } catch (e) { /* se refresca en el próximo login */ }
+
+    logoPendiente = null;
+    alert('Marca guardada. Se aplica en todo el sistema.');
+    location.reload();
+};
+
+/**
  * 4.6 CAMBIAR CONTRASEÑA
  * El usuario ya está logueado, así que basta un updateUser;
  * no requiere correo ni confirmación adicional.
@@ -282,4 +374,5 @@ document.addEventListener('DOMContentLoaded', () => {
     marcarPaginaActiva();
     pintarTablaAdmin();
     pintarCuenta();
+    pintarMarca();
 });

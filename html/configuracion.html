@@ -63,6 +63,59 @@
 
         <section class="tabla-contenedor bg-slate-900 shadow-2xl p-6 md:p-10">
             <header class="mb-8">
+                <h2 class="text-2xl md:text-3xl font-black text-orange-500 uppercase italic tracking-tighter">Mi Marca</h2>
+                <p class="text-slate-500 text-xs uppercase font-bold tracking-widest mt-1">Logo, nombre y color que verán en el sistema y los tickets</p>
+            </header>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8 items-start">
+                <div>
+                    <label class="text-[10px] text-slate-500 font-black uppercase mb-2 block tracking-widest">Logo</label>
+                    <div class="flex items-center gap-4">
+                        <div class="w-20 h-20 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center overflow-hidden shrink-0">
+                            <img id="marca-preview" class="w-full h-full object-cover hidden" alt="Logo">
+                            <span id="marca-sin-logo" class="text-slate-700 text-2xl">🏪</span>
+                        </div>
+                        <div class="space-y-2">
+                            <input type="file" id="marca-archivo" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="subirLogo(this)">
+                            <button onclick="document.getElementById('marca-archivo').click()"
+                                    class="bg-slate-800 hover:bg-slate-700 px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-300 transition-all">
+                                Subir imagen
+                            </button>
+                            <p class="text-[10px] text-slate-600 font-mono">PNG/JPG/WebP, máx 1MB.<br>Cuadrada se ve mejor.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-[10px] text-slate-500 font-black uppercase mb-2 block tracking-widest">Nombre del negocio</label>
+                    <input type="text" id="marca-nombre" placeholder="ej: Tacos Don Pepe"
+                           class="w-full bg-slate-950 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white">
+                </div>
+
+                <div>
+                    <label class="text-[10px] text-slate-500 font-black uppercase mb-2 block tracking-widest">Color de marca</label>
+                    <div class="flex items-center gap-3">
+                        <input type="color" id="marca-color" value="#ea580c"
+                               class="w-14 h-14 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer p-1">
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="document.getElementById('marca-color').value='#ea580c'" class="w-8 h-8 rounded-lg" style="background:#ea580c" title="Naranja"></button>
+                            <button onclick="document.getElementById('marca-color').value='#16a34a'" class="w-8 h-8 rounded-lg" style="background:#16a34a" title="Verde"></button>
+                            <button onclick="document.getElementById('marca-color').value='#2563eb'" class="w-8 h-8 rounded-lg" style="background:#2563eb" title="Azul"></button>
+                            <button onclick="document.getElementById('marca-color').value='#dc2626'" class="w-8 h-8 rounded-lg" style="background:#dc2626" title="Rojo"></button>
+                            <button onclick="document.getElementById('marca-color').value='#9333ea'" class="w-8 h-8 rounded-lg" style="background:#9333ea" title="Morado"></button>
+                            <button onclick="document.getElementById('marca-color').value='#ca8a04'" class="w-8 h-8 rounded-lg" style="background:#ca8a04" title="Dorado"></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="guardarMarca()" class="mt-8 w-full sm:w-auto bg-orange-600 hover:bg-orange-500 px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-orange-900/20 transition-all active:scale-95 text-white">
+                Guardar Marca
+            </button>
+        </section>
+
+        <section class="tabla-contenedor bg-slate-900 shadow-2xl p-6 md:p-10">
+            <header class="mb-8">
                 <h2 class="text-2xl md:text-3xl font-black text-orange-500 uppercase italic tracking-tighter">Cambiar Contraseña</h2>
                 <p class="text-slate-500 text-xs uppercase font-bold tracking-widest mt-1">Seguridad de tu cuenta</p>
                 <p class="text-sm text-slate-400 mt-3">
