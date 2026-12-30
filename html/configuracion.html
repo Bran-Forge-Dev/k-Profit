@@ -18,14 +18,14 @@
 </head>
 <body class="bg-slate-950 text-slate-100 p-4 md:p-8 overflow-x-hidden">
 
-    <nav class="bg-slate-900 border-b border-slate-800 p-4 mb-8 flex flex-wrap gap-4 md:gap-6 justify-center items-center rounded-2xl shadow-lg">
+    <nav class="relative bg-slate-900 border-b border-slate-800 p-4 mb-8 flex flex-wrap gap-4 md:gap-6 justify-center items-center rounded-2xl shadow-lg">
         <a href="ventas.html" class="text-slate-400 hover:text-orange-500 font-bold transition-all text-sm md:text-base">🍗 Ventas</a>
         <a href="inventario.html" class="text-slate-400 hover:text-orange-500 font-bold transition-all text-sm md:text-base">📦 Inventario</a>
         <a href="finanzas.html" class="text-slate-400 hover:text-orange-500 font-bold transition-all text-sm md:text-base">📊 Finanzas</a>
         <a href="configuracion.html" class="text-orange-500 font-bold border-b-2 border-orange-500 transition-all text-sm md:text-base">⚙️ Configuración</a>
         
         <button onclick="cerrarSesion()" 
-                class="ml-auto flex items-center gap-2 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white px-4 py-2 rounded-xl border border-red-500/20 transition-all duration-200 group">
+                class="ml-auto md:ml-0 md:absolute md:right-4 md:top-1/2 md:-translate-y-1/2 flex items-center gap-2 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white px-4 py-2 rounded-xl border border-red-500/20 transition-all duration-200 group">
             <span class="text-[10px] font-black uppercase tracking-widest">Salir</span>
             <span class="text-lg group-hover:rotate-12 transition-transform">🚪</span>
         </button>
