@@ -14,7 +14,7 @@
  * que los clientes recarguen el caché.
  */
 
-const CACHE_VERSION = 'kprofit-v3';
+const CACHE_VERSION = 'kprofit-v4';
 
 const SHELL = [
     '/',
@@ -26,6 +26,7 @@ const SHELL = [
     '/html/configuracion.html',
     '/html/precios.html',
     '/JS/supabase-config.js',
+    '/JS/marca.js',
     '/JS/auth.js',
     '/JS/script.js',
     '/JS/inventario.js',

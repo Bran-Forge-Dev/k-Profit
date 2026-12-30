@@ -242,6 +242,7 @@ function aplicarBranding(cache) {
 // Remapea los naranjas de Tailwind al color de la marca.
 // hex claro/oscuro se derivan mezclando con blanco/negro.
 function aplicarColorMarca(hex) {
+    if (document.getElementById('estilo-marca')) return; // marca.js ya lo aplicó en el head
     if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
     const claro = mezclarColor(hex, '#ffffff', 0.18);
     const st = document.createElement('style');
