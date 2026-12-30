@@ -201,14 +201,17 @@ function aplicarBranding(cache) {
 
     const nav = document.querySelector('nav');
     if (nav && (cache.logo_url || cache.nombre_negocio) && !nav.querySelector('.marca-negocio')) {
+        // Posición absoluta: no participa del flujo flex, así los links
+        // quedan centrados igual en todas las páginas.
+        nav.classList.add('relative');
         const span = document.createElement('span');
-        span.className = 'marca-negocio flex items-center gap-2 mr-auto min-w-0';
+        span.className = 'marca-negocio absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-2 min-w-0 max-w-[30%]';
         span.innerHTML =
             (cache.logo_url
                 ? `<img src="${cache.logo_url}" alt="" class="w-9 h-9 rounded-xl object-cover bg-slate-800 shrink-0">`
                 : '') +
             (cache.nombre_negocio
-                ? `<span class="font-black text-white text-xs md:text-sm uppercase italic tracking-tight truncate">${cache.nombre_negocio}</span>`
+                ? `<span class="hidden md:inline font-black text-white text-xs md:text-sm uppercase italic tracking-tight truncate">${cache.nombre_negocio}</span>`
                 : '');
         nav.prepend(span);
     }
