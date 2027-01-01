@@ -340,10 +340,18 @@ window.probarTerminal = async function() {
         const { data, error } = await supabase.functions.invoke('clip-terminal', {
             body: { action: 'salud_terminal' }
         });
-        if (error) throw error;
-        estado.innerText = data && data.error ? 'Clip: ' + data.error : 'Respuesta OK — revisa que la terminal despierte';
+        if (error) {
+            // FunctionsHttpError: el cuerpo de la respuesta trae el motivo real
+            let msg = error.message;
+            try {
+                const cuerpo = await error.context?.json();
+                if (cuerpo?.error) msg = cuerpo.error;
+            } catch (_) {}
+            throw new Error(msg);
+        }
+        estado.innerText = data && data.error ? 'Clip: ' + data.error : JSON.stringify(data).slice(0, 300);
     } catch (e) {
-        estado.innerText = 'No se pudo consultar (¿Edge Function desplegada?)';
+        estado.innerText = 'Error: ' + e.message;
     }
 };
 

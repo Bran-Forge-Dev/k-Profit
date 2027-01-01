@@ -493,11 +493,18 @@ window.cobrarConTerminal = async () => {
         const { data, error } = await supabase.functions.invoke('clip-terminal', {
             body: { action: 'crear', referencia: venta.local_id, monto: aTerminal }
         });
-        if (error) throw error;
+        if (error) {
+            let msg = error.message;
+            try {
+                const cuerpo = await error.context?.json();
+                if (cuerpo?.error) msg = cuerpo.error;
+            } catch (_) {}
+            throw new Error(msg);
+        }
         if (data && data.error) return alert('Terminal: ' + data.error);
         resp = data;
     } catch (e) {
-        return alert('No se pudo contactar la terminal (¿Edge Function desplegada? o terminal apagada).');
+        return alert('No se pudo contactar la terminal: ' + e.message);
     }
 
     // Estado de espera
