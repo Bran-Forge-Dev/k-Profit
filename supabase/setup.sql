@@ -454,3 +454,66 @@ begin
         (uid, 374.00, 400.00,  26.00, now() - interval '3 hours', '1x Paquete 12 piezas, 1x Refresco 600ml'),
         (uid, 134.00, 200.00,  66.00, now() - interval '1 hour',  '1x Papas grandes, 1x Tenders x5');
 end $$;
+
+-- ============================================================
+-- TERMINAL DE PAGO (ver supabase/terminal.sql para la migración
+-- standalone con comentarios detallados)
+-- ============================================================
+create table dev_terminal_config (
+    id            uuid primary key default gen_random_uuid(),
+    user_id       uuid not null,
+    proveedor     text not null default 'clip',
+    api_key       text not null,
+    api_secret    text not null,
+    serial        text not null,
+    nombre        text,
+    activa        boolean not null default true,
+    created_at    timestamptz default now(),
+    unique (user_id, proveedor)
+);
+alter table dev_terminal_config enable row level security;
+
+create policy terminal_config_select on dev_terminal_config for select
+    using (user_id = auth.uid());
+create policy terminal_config_insert on dev_terminal_config for insert
+    with check (user_id = auth.uid());
+create policy terminal_config_update on dev_terminal_config for update
+    using (user_id = auth.uid());
+create policy terminal_config_delete on dev_terminal_config for delete
+    using (user_id = auth.uid());
+
+create table dev_cobros_terminal (
+    id            bigint generated always as identity primary key,
+    user_id       uuid not null,
+    proveedor     text not null default 'clip',
+    referencia    text not null,
+    monto         numeric(10,2) not null,
+    moneda        text not null default 'MXN',
+    estado        text not null default 'pendiente',
+    provider_ref  text,
+    detalle       jsonb,
+    created_at    timestamptz default now(),
+    updated_at    timestamptz default now()
+);
+alter table dev_cobros_terminal enable row level security;
+
+create policy cobros_select on dev_cobros_terminal for select
+    using (user_id = public.mi_negocio());
+
+create index idx_cobros_referencia on dev_cobros_terminal (referencia);
+create index idx_cobros_provider_ref on dev_cobros_terminal (provider_ref);
+
+create or replace function public.estado_cobro_terminal(p_referencia text)
+returns table (estado text, provider_ref text, monto numeric, detalle jsonb)
+language sql
+security definer set search_path = public
+as $$
+    select estado, provider_ref, monto, detalle
+    from dev_cobros_terminal
+    where referencia = p_referencia
+      and user_id = public.mi_negocio()
+    order by id desc
+    limit 1;
+$$;
+
+grant execute on function public.estado_cobro_terminal(text) to authenticated;

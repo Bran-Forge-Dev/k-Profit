@@ -285,6 +285,69 @@ window.guardarMarca = async function() {
 };
 
 /**
+ * 4.56 TERMINAL DE PAGO
+ * Credenciales del proveedor (hoy Clip PinPad) en dev_terminal_config.
+ * El RLS solo deja ver/editar la fila al dueño (auth.uid()); el
+ * cobro real lo ejecuta la Edge Function 'clip-terminal'.
+ */
+async function pintarTerminal() {
+    const user = await obtenerUsuario();
+    if (!user || user.rol !== 'admin') return;
+
+    const { data: cfg } = await supabase
+        .from('dev_terminal_config')
+        .select('*')
+        .eq('user_id', user.negocioId)
+        .eq('proveedor', 'clip')
+        .maybeSingle();
+
+    if (!cfg) return;
+    document.getElementById('term-serial').value = cfg.serial || '';
+    document.getElementById('term-apikey').value = cfg.api_key || '';
+    document.getElementById('term-secret').value = cfg.api_secret || '';
+    document.getElementById('term-estado').innerText = cfg.activa ? 'Terminal activa' : 'Config guardada (inactiva)';
+}
+
+window.guardarTerminal = async function() {
+    const user = await obtenerUsuario();
+    if (!user) return;
+
+    const serial = document.getElementById('term-serial').value.trim();
+    const apiKey = document.getElementById('term-apikey').value.trim();
+    const secret = document.getElementById('term-secret').value.trim();
+
+    if (!serial || !apiKey || !secret) return alert('Serial, API Key y Secret son obligatorios');
+
+    const { error } = await supabase
+        .from('dev_terminal_config')
+        .upsert({
+            user_id: user.negocioId,
+            proveedor: 'clip',
+            serial: serial,
+            api_key: apiKey,
+            api_secret: secret,
+            activa: true
+        }, { onConflict: 'user_id,proveedor' });
+
+    if (error) return alert('Error al guardar: ' + error.message);
+    document.getElementById('term-estado').innerText = 'Guardada ✓';
+};
+
+window.probarTerminal = async function() {
+    const estado = document.getElementById('term-estado');
+    estado.innerText = 'Consultando...';
+    try {
+        const { data, error } = await supabase.functions.invoke('clip-terminal', {
+            body: { action: 'salud_terminal' }
+        });
+        if (error) throw error;
+        estado.innerText = data && data.error ? 'Clip: ' + data.error : 'Respuesta OK — revisa que la terminal despierte';
+    } catch (e) {
+        estado.innerText = 'No se pudo consultar (¿Edge Function desplegada?)';
+    }
+};
+
+/**
  * 4.6 CAMBIAR CONTRASEÑA
  * El usuario ya está logueado, así que basta un updateUser;
  * no requiere correo ni confirmación adicional.
@@ -375,4 +438,5 @@ document.addEventListener('DOMContentLoaded', () => {
     pintarTablaAdmin();
     pintarCuenta();
     pintarMarca();
+    pintarTerminal();
 });

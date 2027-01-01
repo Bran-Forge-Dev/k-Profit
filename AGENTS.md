@@ -60,6 +60,19 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   fila propia y grant solo a columnas de branding (rol y
   fecha_vencimiento quedan fuera del alcance de la API). Bucket
   `logos` en Storage: lectura pública, escritura en carpeta `<uid>/`.
+- `supabase/terminal.sql`: terminal de pago proveedor-agnóstica.
+  `dev_terminal_config` (credenciales por negocio — RLS solo
+  `auth.uid()`, ni el cajero las ve) y `dev_cobros_terminal`
+  (bitácora de cobros; insert/update solo vía Edge Function con
+  service role). `estado_cobro_terminal(ref)` RPC para polling.
+- `supabase/functions/clip-terminal/index.ts`: Edge Function proxy
+  a la PinPad API de Clip (`api.payclip.io`). Acciones: crear /
+  estado / cancelar / salud_terminal + webhook público de Clip.
+  Se despliega con `supabase functions deploy clip-terminal
+  --no-verify-jwt` (el webhook llega sin JWT; las acciones
+  verifican el JWT del usuario dentro del código).
+  Solo compatible con terminales standalone Android
+  (Clip Total 3, Ultra, PinPad, Stand 2) — NO lectores Bluetooth.
 - `supabase/roles.sql`: migración para roles admin/cajero.
   `perfiles.rol` + `perfiles.negocio_id`; `public.mi_negocio()`
   (security definer) es el id del negocio real que operan las
@@ -105,6 +118,13 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   Finanzas muestra totales por método del día; el corte compara
   efectivo esperado (entregado − cambio) vs. contado y se imprime
   con la misma plantilla térmica.
+- **Cobro con terminal**: tercer tab "📟 Terminal" en el modal de
+  cobro (visible solo si `salud_terminal` responde). El efectivo
+  capturado es pago parcial; el resto va a la terminal. Polling
+  cada 2.5s contra la Edge Function; al aprobar se registra la
+  venta con metodos efectivo+tarjeta. Requiere Edge Function
+  desplegada + `terminal.sql` + config del negocio en
+  Configuración → Terminal de Pago.
 - **White-label**: `perfiles.logo_url/color_marca` se guardan en el
   caché del perfil (`kprofit_perfil_cache`); `aplicarBranding()` en
   supabase-config.js remapea las utilidades naranjas de Tailwind al

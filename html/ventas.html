@@ -99,9 +99,10 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800">
+                <div id="tabs-pago" class="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800">
                     <button id="tab-efectivo" onclick="cambiarModoPago('efectivo')" class="py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-orange-600 text-white transition-all">💵 Efectivo</button>
                     <button id="tab-mixto" onclick="cambiarModoPago('mixto')" class="py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-transparent text-slate-400 transition-all">💳 Pago mixto</button>
+                    <button id="tab-terminal" onclick="cambiarModoPago('terminal')" class="hidden py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-transparent text-slate-400 transition-all">📟 Terminal</button>
                 </div>
 
                 <div id="panel-efectivo" class="space-y-6">
@@ -150,7 +151,32 @@
                     </div>
                 </div>
                 
-                <button onclick="confirmarVenta()" class="w-full bg-green-600 py-5 rounded-2xl font-black text-xl uppercase tracking-tighter hover:bg-green-500 transition-all shadow-lg shadow-green-900/20">Confirmar Venta</button>
+                <div id="panel-terminal" class="hidden space-y-4">
+                    <div class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-2xl p-3">
+                        <span class="text-xl w-8 text-center">💵</span>
+                        <span class="text-xs font-bold text-slate-400 uppercase flex-1">Efectivo (opcional)</span>
+                        <input type="number" id="term-efectivo" placeholder="0.00" oninput="actualizarTerminal()" class="w-28 bg-slate-900 border border-slate-700 rounded-xl p-3 text-right font-mono text-white outline-none focus:border-orange-500">
+                    </div>
+                    <div class="text-center p-4 bg-slate-950 rounded-2xl border border-dashed border-slate-800 font-mono">
+                        <p class="text-[10px] text-slate-500 uppercase font-black mb-1">A cobrar en terminal</p>
+                        <p id="term-monto" class="text-3xl font-bold text-blue-400">$0.00</p>
+                    </div>
+                    <button onclick="cobrarConTerminal()" class="w-full bg-blue-600 py-4 rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-blue-500 transition-all shadow-lg shadow-blue-900/20">
+                        📟 Enviar cobro a la terminal
+                    </button>
+                </div>
+
+                <div id="panel-espera" class="hidden space-y-4 text-center">
+                    <div class="text-5xl animate-pulse">📟</div>
+                    <div>
+                        <p class="font-black text-lg uppercase tracking-tighter text-white">Esperando la tarjeta…</p>
+                        <p id="espera-monto" class="text-3xl font-black text-blue-400 font-mono mt-1">$0.00</p>
+                        <p class="text-[11px] text-slate-500 mt-2">Pasa, inserta o acerca la tarjeta en la terminal</p>
+                    </div>
+                    <button onclick="cancelarCobroTerminal()" class="w-full text-slate-500 font-bold text-sm uppercase tracking-widest hover:text-red-400 transition-colors">Cancelar cobro</button>
+                </div>
+
+                <button onclick="confirmarVenta()" id="btn-confirmar" class="w-full bg-green-600 py-5 rounded-2xl font-black text-xl uppercase tracking-tighter hover:bg-green-500 transition-all shadow-lg shadow-green-900/20">Confirmar Venta</button>
                 <button onclick="cerrarModal()" class="w-full text-slate-500 font-bold text-sm uppercase tracking-widest mt-2 hover:text-white transition-colors">Cancelar</button>
             </div>
 

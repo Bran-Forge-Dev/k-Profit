@@ -194,11 +194,15 @@ const NOMBRES_METODO = { efectivo: 'Efectivo', transferencia: 'Transferencia', t
 
 window.cambiarModoPago = (modo) => {
     modoPago = modo;
-    const esEfectivo = modo === 'efectivo';
-    document.getElementById('panel-efectivo').classList.toggle('hidden', !esEfectivo);
-    document.getElementById('panel-mixto').classList.toggle('hidden', esEfectivo);
-    document.getElementById('tab-efectivo').className = `py-2.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${esEfectivo ? 'bg-orange-600 text-white' : 'bg-transparent text-slate-400'}`;
-    document.getElementById('tab-mixto').className = `py-2.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${!esEfectivo ? 'bg-orange-600 text-white' : 'bg-transparent text-slate-400'}`;
+    ['efectivo', 'mixto', 'terminal'].forEach(m => {
+        const panel = document.getElementById('panel-' + m);
+        const tab = document.getElementById('tab-' + m);
+        if (panel) panel.classList.toggle('hidden', m !== modo);
+        if (tab) tab.className = `py-2.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${m === modo ? 'bg-orange-600 text-white' : 'bg-transparent text-slate-400'}`;
+    });
+    const btnConfirmar = document.getElementById('btn-confirmar');
+    if (btnConfirmar) btnConfirmar.classList.toggle('hidden', modo === 'terminal');
+    if (modo === 'terminal') actualizarTerminal();
 };
 
 function leerMixto() {
@@ -368,6 +372,12 @@ window.confirmarVenta = async () => {
         metodos: res.pagos
     };
 
+    return finalizarVenta(venta);
+};
+
+// Envía la venta al RPC atómico; si no hay red, la encola.
+// Compartida por confirmarVenta y por el cobro con terminal.
+async function finalizarVenta(venta) {
     const encolar = () => {
         const cola = obtenerCola();
         cola.push(venta);
@@ -404,7 +414,150 @@ window.confirmarVenta = async () => {
         console.error("Error crítico:", err);
         alert("Error al procesar la venta.");
     }
+}
+
+/**
+ * 5.5 COBRO CON TERMINAL (Clip PinPad vía Edge Function)
+ * El efectivo capturado queda como pago parcial; el resto (o el
+ * total) se manda a la terminal. El webhook/polling confirma el
+ * cobro y entonces se registra la venta normal con sus métodos.
+ */
+var pollingCobro = null;
+var terminalDisponible = false;
+var ultimaVentaEsperaRef = null;
+
+// Detecta si el negocio tiene terminal configurada (sin exponer credenciales)
+async function detectarTerminal() {
+    try {
+        const { data, error } = await supabase.functions.invoke('clip-terminal', {
+            body: { action: 'salud_terminal' }
+        });
+        terminalDisponible = !error && !(data && data.error);
+    } catch (e) {
+        terminalDisponible = false;
+    }
+    const tab = document.getElementById('tab-terminal');
+    const tabs = document.getElementById('tabs-pago');
+    if (tab && terminalDisponible) {
+        tab.classList.remove('hidden');
+        if (tabs) tabs.className = 'grid grid-cols-3 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800';
+    }
+}
+
+window.actualizarTerminal = () => {
+    const total = parseFloat(document.getElementById('modal-total').innerText.replace('$', '')) || 0;
+    const efectivo = parseFloat(document.getElementById('term-efectivo').value) || 0;
+    const aTerminal = Math.max(0, total - efectivo);
+    document.getElementById('term-monto').innerText = `$${aTerminal.toFixed(2)}`;
 };
+
+window.cobrarConTerminal = async () => {
+    const user = usuarioCache || await obtenerUsuario();
+    if (!user) return;
+    usuarioCache = user;
+
+    const subtotal = totalCarrito();
+    const montoDesc = montoDescuento(subtotal);
+    const total = subtotal - montoDesc;
+    const efectivo = parseFloat(document.getElementById('term-efectivo').value) || 0;
+    const aTerminal = Math.max(0, total - efectivo);
+
+    const ahora = new Date();
+    const tzo = ahora.getTimezoneOffset() * 60000;
+    const venta = {
+        local_id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        items: carrito.map(p => ({ producto_id: p.id, cantidad: p.cantidad })),
+        lineas: carrito.map(p => ({ nombre: p.nombre, precio: p.precio, cantidad: p.cantidad })),
+        subtotal: subtotal,
+        descuento: montoDesc,
+        total: total,
+        fecha: new Date(ahora.getTime() - tzo).toISOString(),
+        detalle: carrito.map(p => `${p.cantidad}x ${p.nombre}`).join(', ')
+    };
+
+    // Si el efectivo cubre todo, ni se llama a la terminal
+    if (aTerminal <= 0) {
+        venta.pago = efectivo;
+        venta.cambio = Math.max(0, efectivo - total);
+        venta.metodos = [{ metodo: 'efectivo', monto: efectivo }];
+        return finalizarVenta(venta);
+    }
+
+    if (!navigator.onLine) {
+        return alert('El cobro con terminal necesita conexión. Usa efectivo o pago mixto.');
+    }
+
+    // Enviar a la terminal
+    let resp;
+    try {
+        const { data, error } = await supabase.functions.invoke('clip-terminal', {
+            body: { action: 'crear', referencia: venta.local_id, monto: aTerminal }
+        });
+        if (error) throw error;
+        if (data && data.error) return alert('Terminal: ' + data.error);
+        resp = data;
+    } catch (e) {
+        return alert('No se pudo contactar la terminal (¿Edge Function desplegada? o terminal apagada).');
+    }
+
+    // Estado de espera
+    ultimaVentaEsperaRef = venta.local_id;
+    document.getElementById('panel-cobro').classList.add('hidden');
+    document.getElementById('panel-espera').classList.remove('hidden');
+    document.getElementById('espera-monto').innerText = `$${aTerminal.toFixed(2)}`;
+
+    // Polling hasta que Clip confirme (el webhook actualiza la fila;
+    // el polling es el respaldo recomendado por la doc de Clip)
+    let intentos = 0;
+    pollingCobro = setInterval(async () => {
+        intentos++;
+        try {
+            const { data } = await supabase.functions.invoke('clip-terminal', {
+                body: { action: 'estado', referencia: venta.local_id }
+            });
+            const estado = data && data.estado;
+
+            if (estado === 'aprobado') {
+                detenerPolling();
+                venta.pago = efectivo + aTerminal;
+                venta.cambio = 0;
+                venta.metodos = [
+                    ...(efectivo > 0 ? [{ metodo: 'efectivo', monto: efectivo }] : []),
+                    { metodo: 'tarjeta', monto: aTerminal }
+                ];
+                document.getElementById('panel-espera').classList.add('hidden');
+                return finalizarVenta(venta);
+            }
+            if (['rechazado', 'cancelado', 'error'].includes(estado)) {
+                detenerPolling();
+                document.getElementById('panel-espera').classList.add('hidden');
+                document.getElementById('panel-cobro').classList.remove('hidden');
+                alert('La terminal ' + (estado === 'rechazado' ? 'rechazó el pago' : 'canceló el cobro') + '.');
+                return;
+            }
+            if (intentos > 48) { // ~2 min
+                await cancelarCobroTerminal();
+            }
+        } catch (e) { /* reintenta el siguiente tick */ }
+    }, 2500);
+};
+
+window.cancelarCobroTerminal = async () => {
+    detenerPolling();
+    const ventaRef = ultimaVentaEsperaRef;
+    document.getElementById('panel-espera').classList.add('hidden');
+    document.getElementById('panel-cobro').classList.remove('hidden');
+    if (!ventaRef) return;
+    try {
+        await supabase.functions.invoke('clip-terminal', {
+            body: { action: 'cancelar', referencia: ventaRef }
+        });
+    } catch (e) { /* la intención expira sola en la terminal */ }
+};
+
+function detenerPolling() {
+    if (pollingCobro) { clearInterval(pollingCobro); pollingCobro = null; }
+}
 
 /**
  * 6. TICKET DE IMPRESIÓN
@@ -463,14 +616,21 @@ window.abrirModal = () => {
     refrescarTotalModal();
     document.getElementById('panel-cobro').classList.remove('hidden');
     document.getElementById('panel-exito').classList.add('hidden');
+    document.getElementById('panel-espera').classList.add('hidden');
     modalCobro.classList.remove('hidden');
-    setTimeout(() => (modoPago === 'efectivo' ? inputEfectivo : document.getElementById('mix-efectivo')).focus(), 100);
+    const foco = modoPago === 'mixto' ? 'mix-efectivo' : modoPago === 'terminal' ? 'term-efectivo' : null;
+    setTimeout(() => (foco ? document.getElementById(foco) : inputEfectivo).focus(), 100);
 };
 
 window.cerrarModal = () => {
+    detenerPolling();
     modalCobro.classList.add('hidden');
+    document.getElementById('panel-espera').classList.add('hidden');
     inputEfectivo.value = '';
-    ['mix-efectivo', 'mix-transferencia', 'mix-tarjeta'].forEach(id => document.getElementById(id).value = '');
+    ['mix-efectivo', 'mix-transferencia', 'mix-tarjeta', 'term-efectivo'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
     if (descuento.activo) quitarDescuento();
 };
 
@@ -513,4 +673,5 @@ document.addEventListener('DOMContentLoaded', () => {
     actualizarInterfaz();
     actualizarBadgeOffline();
     sincronizarCola();
+    detectarTerminal();
 });
