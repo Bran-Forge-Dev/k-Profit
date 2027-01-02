@@ -161,6 +161,7 @@ async function obtenerUsuario() {
         negocioId: negocioId,
         rol: rol,
         sucursalId: sucursalId,
+        nombre: perfil?.nombre ?? null,
         fecha_vencimiento: licencia.fecha_vencimiento,
         nombre_negocio: nombreNegocio,
         logo_url: licencia.logo_url ?? perfil?.logo_url ?? null,
@@ -176,6 +177,7 @@ async function obtenerUsuario() {
     user.negocioId = negocioId;
     user.rol = rol;
     user.sucursalId = sucursalId;
+    user.nombre = perfil?.nombre ?? null;
     return user;
 }
 
@@ -284,7 +286,7 @@ function usuarioOfflineCacheado(uid) {
                 window.location.href = 'ventas.html';
                 return null;
             }
-            return { id: uid, negocioId: cache.negocioId || uid, rol: cache.rol || 'admin', sucursalId: cache.sucursalId ?? null };
+            return { id: uid, negocioId: cache.negocioId || uid, rol: cache.rol || 'admin', sucursalId: cache.sucursalId ?? null, nombre: cache.nombre ?? null };
         }
     } catch (e) { /* caché corrupto */ }
     alert('Sin conexión y sin una licencia verificada en este dispositivo. Conecta a internet para continuar.');

@@ -392,17 +392,24 @@ async function pintarSucursales() {
         sucursalesConfig.map(s => `<option value="${s.id}">🏬 ${s.nombre}</option>`).join('');
     selDisp.value = localStorage.getItem('kprofit_sucursal_activa') || '';
 
+    // El form de alta también ofrece las sucursales
+    const selEmp = document.getElementById('emp-sucursal');
+    if (selEmp) {
+        selEmp.innerHTML = '<option value="">🏪 Matriz</option>' +
+            sucursalesConfig.map(s => `<option value="${s.id}">🏬 ${s.nombre}</option>`).join('');
+    }
+
     // Cajeros del negocio y su sucursal anclada
     const { data: perfs } = await supabase
         .from('perfiles')
-        .select('id, nombre_negocio, whatsapp, rol, sucursal_id')
+        .select('id, nombre, nombre_negocio, whatsapp, rol, sucursal_id')
         .eq('negocio_id', user.negocioId);
     const cajeros = (perfs || []).filter(p => p.rol === 'cajero');
 
     listaC.innerHTML = cajeros.length
         ? cajeros.map(c => `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-950 border border-slate-800 rounded-2xl mb-3">
-                <span class="font-bold text-white text-sm truncate">${c.nombre_negocio || c.whatsapp || `Cajero ${c.id.slice(0, 8)}`}</span>
+                <span class="font-bold text-white text-sm truncate">👤 ${c.nombre || c.nombre_negocio || c.whatsapp || `Cajero ${c.id.slice(0, 8)}`}</span>
                 <select onchange="asignarCajero('${c.id}', this.value)"
                         class="bg-slate-900 border border-slate-700 p-3 rounded-xl text-xs font-bold text-white cursor-pointer outline-none focus:border-orange-500">
                     <option value="">🏪 Matriz</option>
@@ -411,6 +418,36 @@ async function pintarSucursales() {
             </div>`).join('')
         : '<p class="text-slate-600 text-sm italic">Sin cajeros registrados.</p>';
 }
+
+// Alta self-service de cajeros vía Edge Function (la service_role
+// nunca toca el navegador). Ver supabase/functions/crear-empleado.
+window.crearCajero = async function() {
+    const estado = document.getElementById('emp-estado');
+    const nombre = document.getElementById('emp-nombre').value.trim();
+    const email = document.getElementById('emp-email').value.trim();
+    const password = document.getElementById('emp-password').value;
+    const sucursal_id = document.getElementById('emp-sucursal').value || null;
+
+    if (!nombre || !email || !password) return alert('Llena nombre, correo y contraseña');
+    estado.innerText = 'Creando...';
+
+    try {
+        const { data, error } = await supabase.functions.invoke('crear-empleado', {
+            body: { email, password, nombre, sucursal_id }
+        });
+        if (error) {
+            const detalle = await error.context?.json?.().catch(() => null);
+            estado.innerText = '✗ Error';
+            return alert('No se pudo crear: ' + (detalle?.error || error.message));
+        }
+        estado.innerText = `✓ ${nombre} creado — ya puede entrar con su correo`;
+        ['emp-nombre', 'emp-email', 'emp-password'].forEach(id => document.getElementById(id).value = '');
+        pintarSucursales();
+    } catch (e) {
+        estado.innerText = '✗ Error';
+        alert('No se pudo crear: ' + (e.message || 'error desconocido'));
+    }
+};
 
 window.crearSucursal = async function() {
     const user = await obtenerUsuario();

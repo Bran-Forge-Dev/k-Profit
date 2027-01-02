@@ -178,10 +178,35 @@
                 </select>
             </div>
 
-            <div class="mt-8 border-t border-slate-800 pt-6">
-                <label class="text-[10px] text-slate-500 font-black uppercase mb-3 block tracking-widest">Cajeros — en qué sucursal cobra cada uno</label>
-                <div id="lista-cajeros"></div>
+        </section>
+
+        <section class="tabla-contenedor bg-slate-900 shadow-2xl p-6 md:p-10">
+            <header class="mb-8">
+                <h2 class="text-2xl md:text-3xl font-black text-orange-500 uppercase italic tracking-tighter">Equipo 👥</h2>
+                <p class="text-slate-500 text-xs uppercase font-bold tracking-widest mt-1">Cajeros del negocio — solo ven el POS y cobran en su sucursal</p>
+            </header>
+
+            <div class="bg-slate-950 border border-dashed border-slate-700 rounded-2xl p-5 mb-6">
+                <label class="text-[10px] text-slate-500 font-black uppercase mb-3 block tracking-widest">➕ Nuevo cajero</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input type="text" id="emp-nombre" placeholder="Nombre (ej: Juan)"
+                           class="bg-slate-900 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white">
+                    <input type="email" id="emp-email" placeholder="correo@ejemplo.com"
+                           class="bg-slate-900 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white">
+                    <input type="text" id="emp-password" placeholder="Contraseña temporal (mín. 6)"
+                           class="bg-slate-900 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white">
+                    <select id="emp-sucursal"
+                            class="bg-slate-900 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white cursor-pointer">
+                        <option value="">🏪 Matriz</option>
+                    </select>
+                </div>
+                <button onclick="crearCajero()" class="mt-4 w-full sm:w-auto bg-orange-600 hover:bg-orange-500 px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 text-white">
+                    Crear Cajero
+                </button>
+                <span id="emp-estado" class="text-xs font-mono text-slate-500 ml-3"></span>
             </div>
+
+            <div id="lista-cajeros"></div>
         </section>
 
         <section class="tabla-contenedor bg-slate-900 shadow-2xl p-6 md:p-10">

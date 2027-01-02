@@ -587,9 +587,17 @@ function obtenerLogoNegocio() {
     } catch { return null; }
 }
 
+function obtenerNombreCajero() {
+    try {
+        const perfil = JSON.parse(localStorage.getItem(LS_PERFIL));
+        return perfil?.nombre || null;
+    } catch { return null; }
+}
+
 function construirTicket(venta) {
     const lineas = venta.lineas || [{ nombre: venta.detalle, precio: venta.total, cantidad: 1 }];
     const fecha = new Date(venta.fecha);
+    const cajero = obtenerNombreCajero();
     const pagos = (venta.metodos || [{ metodo: 'efectivo', monto: venta.pago }])
         .map(p => `<div class="t-fila"><span>${NOMBRES_METODO[p.metodo] || p.metodo}</span><span>$${p.monto.toFixed(2)}</span></div>`)
         .join('');
@@ -600,6 +608,7 @@ function construirTicket(venta) {
         <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Ticket de venta${localStorage.getItem('kprofit_sucursal_nombre') ? ` · ${localStorage.getItem('kprofit_sucursal_nombre')}` : ''}</div>
         <div class="t-linea"></div>
         <div>${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
+        ${cajero ? `<div>Atendió: ${cajero}</div>` : ''}
         <div class="t-linea"></div>
         ${lineas.map(l => `<div class="t-fila"><span>${l.cantidad}x ${l.nombre}</span><span>$${(l.precio * l.cantidad).toFixed(2)}</span></div>`).join('')}
         <div class="t-linea"></div>

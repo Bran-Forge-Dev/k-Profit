@@ -8,10 +8,14 @@ var elSalario = document.getElementById('caja-salario');
 var tablaMovimientos = document.getElementById('tabla-movimientos-body');
 var selectorFecha = document.getElementById('filtro-fecha');
 var selectorSucursal = document.getElementById('selector-sucursal');
+var selectorCajero = document.getElementById('selector-cajero');
 var ventasCache = [];   // para reimprimir tickets desde el historial
 var sucursalesDB = [];
+var empleadosDB = [];   // dueño + cajeros del negocio
 // 'todas' = todo el negocio; 'matriz' = sucursal_id null; uuid = una sucursal
 var sucursalSel = localStorage.getItem('kprofit_fin_sucursal') || 'todas';
+// 'todos' = todos los que cobran; uuid = un cajero/empleado específico
+var cajeroSel = localStorage.getItem('kprofit_fin_cajero') || 'todos';
 
 /**
  * FUNCIÓN AUXILIAR: Obtener fecha local en formato AAAA-MM-DD
@@ -46,7 +50,16 @@ async function cargarFinanzasReales() {
         .eq('activa', true)
         .order('nombre', { ascending: true });
     sucursalesDB = sucs || [];
+
+    // Empleados: dueño + cajeros (para filtrar quién cobró)
+    const { data: perfs } = await supabase
+        .from('perfiles')
+        .select('id, nombre, rol')
+        .or(`id.eq.${user.negocioId},negocio_id.eq.${user.negocioId}`);
+    empleadosDB = perfs || [];
+
     renderizarSelectorSucursal();
+    renderizarSelectorCajero();
 
     // Filtramos por fecha y por user_id para que los reportes sean privados
     let query = supabase
@@ -58,6 +71,8 @@ async function cargarFinanzasReales() {
 
     if (sucursalSel === 'matriz') query = query.is('sucursal_id', null);
     else if (sucursalSel !== 'todas') query = query.eq('sucursal_id', sucursalSel);
+
+    if (cajeroSel !== 'todos') query = query.eq('cajero_id', cajeroSel);
 
     const { data: ventas, error: errV } = await query.order('fecha', { ascending: false });
 
@@ -100,6 +115,35 @@ window.cambiarSucursalFin = function() {
     cargarFinanzasReales();
     cargarUltimoCorte();
 };
+
+function renderizarSelectorCajero() {
+    if (!selectorCajero) return;
+    if (empleadosDB.length <= 1) { selectorCajero.classList.add('hidden'); return; }
+    selectorCajero.classList.remove('hidden');
+    selectorCajero.innerHTML =
+        '<option value="todos">👥 Todos</option>' +
+        empleadosDB.map(e =>
+            `<option value="${e.id}">${e.rol === 'admin' ? '👑' : '👤'} ${e.nombre || 'Sin nombre'}</option>`
+        ).join('');
+    selectorCajero.value = cajeroSel;
+    if (selectorCajero.value !== cajeroSel) {
+        selectorCajero.value = 'todos';
+        cajeroSel = 'todos';
+    }
+}
+
+window.cambiarCajeroFin = function() {
+    cajeroSel = selectorCajero.value;
+    localStorage.setItem('kprofit_fin_cajero', cajeroSel);
+    cargarFinanzasReales();
+    cargarUltimoCorte();
+};
+
+// Nombre del cajero seleccionado (para cortes)
+function nombreCajeroSel() {
+    if (cajeroSel === 'todos') return 'Todos';
+    return empleadosDB.find(e => e.id === cajeroSel)?.nombre || 'Cajero';
+}
 
 /**
  * 3. RENDERIZADO DE LA INTERFAZ
@@ -177,6 +221,10 @@ function actualizarInterfazFinanzas(ventas) {
                     ? venta.metodos_pago.map(p => ICONOS_METODO[p.metodo] || '💰').join(' ')
                     : '💵';
 
+                const cajeroTag = venta.cajero_id && empleadosDB.length > 1
+                    ? ` · 👤 ${empleadosDB.find(e => e.id === venta.cajero_id)?.nombre || '?'}`
+                    : '';
+
                 if (venta.cancelada) {
                     return `
                         <tr class="border-b border-slate-800/50 opacity-40">
@@ -184,7 +232,7 @@ function actualizarInterfazFinanzas(ventas) {
                             <td class="p-6">
                                 <div class="flex flex-col">
                                     <span class="text-slate-500 font-bold tracking-tight line-through">${concepto}</span>
-                                    <span class="text-[10px] text-red-500 uppercase tracking-tighter font-black">Cancelada · ID: #${venta.id.toString().slice(-5)}</span>
+                                    <span class="text-[10px] text-red-500 uppercase tracking-tighter font-black">Cancelada · ID: #${venta.id.toString().slice(-5)}${cajeroTag}</span>
                                 </div>
                             </td>
                             <td class="p-6 text-right whitespace-nowrap">
@@ -199,7 +247,7 @@ function actualizarInterfazFinanzas(ventas) {
                         <td class="p-6">
                             <div class="flex flex-col">
                                 <span class="text-white font-bold tracking-tight">${concepto}</span>
-                                <span class="text-[10px] text-slate-500 uppercase tracking-tighter">${metodos} &nbsp;ID: #${venta.id.toString().slice(-5)}</span>
+                                <span class="text-[10px] text-slate-500 uppercase tracking-tighter">${metodos} &nbsp;ID: #${venta.id.toString().slice(-5)}${cajeroTag}</span>
                             </div>
                         </td>
                         <td class="p-6 text-right whitespace-nowrap">
@@ -357,9 +405,9 @@ window.abrirCorte = () => {
     const ventasVigentes = ventasCache.filter(v => !v.cancelada);
     const resumen = resumenPorMetodo(ventasVigentes);
     const totalDia = ventasVigentes.reduce((acc, v) => acc + parseFloat(v.total_venta || 0), 0);
-    corteResumen = { ...resumen, totalDia, numVentas: ventasVigentes.length, fecha: selectorFecha?.value || obtenerFechaLocalActual(), sucursal: nombreSucursalSel() };
+    corteResumen = { ...resumen, totalDia, numVentas: ventasVigentes.length, fecha: selectorFecha?.value || obtenerFechaLocalActual(), sucursal: nombreSucursalSel(), cajero: nombreCajeroSel() };
 
-    document.getElementById('corte-fecha').innerText = `${corteResumen.fecha} · ${corteResumen.sucursal}`;
+    document.getElementById('corte-fecha').innerText = `${corteResumen.fecha} · ${corteResumen.sucursal} · ${corteResumen.cajero}`;
     document.getElementById('corte-num-ventas').innerText = corteResumen.numVentas;
     document.getElementById('corte-total').innerText = `$${totalDia.toFixed(2)}`;
     document.getElementById('corte-descuentos').innerText = `-$${resumen.descuentosTotal.toFixed(2)}`;
@@ -401,6 +449,7 @@ window.guardarCorte = async () => {
     const { error } = await supabase.from('dev_cortes').insert({
         user_id: user.negocioId,
         sucursal_id: sucursalIdSel(),
+        cajero_id: cajeroSel === 'todos' ? null : cajeroSel,
         total_ventas: corteResumen.totalDia,
         num_ventas: corteResumen.numVentas,
         desglose: {
@@ -433,7 +482,7 @@ window.imprimirCorte = () => {
     document.getElementById('ticket-impresion').innerHTML = `
         <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>CORTE DE CAJA</div>
         <div class="t-linea"></div>
-        <div>${corteResumen.fecha} · ${corteResumen.numVentas} ventas · ${corteResumen.sucursal}</div>
+        <div>${corteResumen.fecha} · ${corteResumen.numVentas} ventas · ${corteResumen.sucursal} · ${corteResumen.cajero}</div>
         <div class="t-linea"></div>
         <div class="t-fila"><span>TOTAL VENDIDO</span><span>$${corteResumen.totalDia.toFixed(2)}</span></div>
         <div class="t-fila"><span>Transferencia</span><span>$${corteResumen.transferencia.toFixed(2)}</span></div>
@@ -462,6 +511,7 @@ async function cargarUltimoCorte() {
         .eq('user_id', user.negocioId);
     if (sucursalSel === 'matriz') q = q.is('sucursal_id', null);
     else if (sucursalSel !== 'todas') q = q.eq('sucursal_id', sucursalSel);
+    if (cajeroSel !== 'todos') q = q.eq('cajero_id', cajeroSel);
 
     const { data: corte } = await q
         .order('fecha', { ascending: false })

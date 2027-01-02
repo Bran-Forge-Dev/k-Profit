@@ -92,6 +92,15 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   editarles `sucursal_id` (política + grant por columna).
   **Obligatoria**: el POS siempre manda `p_sucursal_id` y el
   inventario lee/escribe `dev_stock`.
+- `supabase/empleados.sql`: atribución por cajero + alta self-service.
+  `dev_ventas.cajero_id` (lo llena el RPC con `auth.uid()`), `dev_cortes.
+  cajero_id` (corte por turno) y `perfiles.nombre`. El trigger copia
+  `nombre` del metadata. La Edge Function
+  `supabase/functions/crear-empleado` crea el usuario de Auth con la
+  service_role (rol=cajero + negocio_id + sucursal_id vía metadata y
+  update) — solo el dueño puede llamarla. En Finanzas el corte puede
+  filtrarse por cajero; en Configuración → Equipo el dueño crea
+  cajeros con correo+password+nombre+sucursal sin tocar el dashboard.
 - Al cambiar la firma de un RPC hay que `drop function` primero:
   `create or replace` no altera la lista de parámetros.
 

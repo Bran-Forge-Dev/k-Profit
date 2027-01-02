@@ -105,7 +105,8 @@ create table dev_ventas (
     cancelada     boolean default false,
     local_id      text,        -- llave idempotente de la cola offline
     descuento     numeric default 0,  -- monto descontado; subtotal = total + descuento
-    sucursal_id   uuid references dev_sucursales(id) on delete set null  -- null = Matriz
+    sucursal_id   uuid references dev_sucursales(id) on delete set null,  -- null = Matriz
+    cajero_id     uuid             -- quién cobró (auth.uid() lo pone el RPC)
 );
 
 create unique index dev_ventas_local_id_uidx
@@ -118,6 +119,7 @@ create table dev_cortes (
     fecha               timestamptz default now(),
     total_ventas        numeric not null,
     sucursal_id         uuid references dev_sucursales(id) on delete set null,
+    cajero_id           uuid,          -- corte por empleado (ver empleados.sql)
     num_ventas          integer default 0,
     desglose            jsonb,
     efectivo_calculado  numeric,
@@ -146,6 +148,7 @@ create table perfiles (
     logo_url          text,                      -- white-label (ver branding.sql)
     color_marca       text,
     sucursal_id       uuid references dev_sucursales(id) on delete set null,  -- cajero anclado
+    nombre            text,            -- nombre del empleado (cajero)
     created_at        timestamptz default now()
 );
 
@@ -225,7 +228,7 @@ create policy "own_and_owner" on perfiles for select
 
 revoke update on public.perfiles from authenticated;
 revoke update on public.perfiles from anon;
-grant update (nombre_negocio, whatsapp, logo_url, color_marca, sucursal_id)
+grant update (nombre_negocio, whatsapp, logo_url, color_marca, sucursal_id, nombre)
     on public.perfiles to authenticated;
 
 create policy "own_profile_update" on perfiles for update
@@ -256,14 +259,15 @@ language plpgsql
 security definer set search_path = public
 as $$
 begin
-    insert into public.perfiles (id, fecha_vencimiento, nombre_negocio, whatsapp, rol, negocio_id)
+    insert into public.perfiles (id, fecha_vencimiento, nombre_negocio, whatsapp, rol, negocio_id, nombre)
     values (
         new.id,
         current_date + 30,
         new.raw_user_meta_data->>'nombre_negocio',
         new.raw_user_meta_data->>'whatsapp',
         coalesce(new.raw_user_meta_data->>'rol', 'admin'),
-        (new.raw_user_meta_data->>'negocio_id')::uuid
+        (new.raw_user_meta_data->>'negocio_id')::uuid,
+        new.raw_user_meta_data->>'nombre'
     )
     on conflict (id) do nothing;
 
@@ -347,8 +351,8 @@ begin
         return;
     end if;
 
-    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id, descuento, sucursal_id)
-    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id, p_descuento, p_sucursal_id);
+    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id, descuento, sucursal_id, cajero_id)
+    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id, p_descuento, p_sucursal_id, auth.uid());
 
     for item in select * from jsonb_array_elements(p_items) loop
         for ing in
