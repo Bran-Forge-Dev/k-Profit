@@ -587,6 +587,13 @@ function obtenerLogoNegocio() {
     } catch { return null; }
 }
 
+function obtenerWhatsappNegocio() {
+    try {
+        const perfil = JSON.parse(localStorage.getItem(LS_PERFIL));
+        return perfil?.whatsapp || null;
+    } catch { return null; }
+}
+
 function obtenerNombreCajero() {
     try {
         const perfil = JSON.parse(localStorage.getItem(LS_PERFIL));
@@ -620,13 +627,52 @@ function construirTicket(venta) {
         ${pagos}
         ${venta.cambio > 0 ? `<div class="t-fila"><span>Cambio</span><span>$${venta.cambio.toFixed(2)}</span></div>` : ''}
         <div class="t-linea"></div>
-        <div class="t-centro">¡Gracias por su compra!</div>`;
+        <div class="t-centro">¡Gracias por su compra!</div>
+        ${obtenerWhatsappNegocio() ? `<div class="t-centro" style="font-size:9px;margin-top:4px;">📲 Pedidos: ${obtenerWhatsappNegocio()}</div>` : ''}`;
 }
 
 window.imprimirTicket = () => {
     if (!ultimaVenta) return;
     construirTicket(ultimaVenta);
     window.print();
+};
+
+// Envía el ticket al cliente vía wa.me (link gratuito, sin API).
+// El número del NEGOCIO no se usa para enviar — es el del cliente.
+window.enviarTicketWhatsApp = () => {
+    if (!ultimaVenta) return;
+    const venta = ultimaVenta;
+
+    let num = (prompt('WhatsApp del cliente (10 dígitos):') || '').replace(/\D/g, '');
+    if (!num) return;
+    if (num.length === 10) num = '52' + num; // MX por defecto
+    if (num.length < 12) return alert('Número incompleto — escribe los 10 dígitos');
+
+    const lineas = venta.lineas || [{ nombre: venta.detalle, precio: venta.total, cantidad: 1 }];
+    const fecha = new Date(venta.fecha);
+    const pagos = (venta.metodos || [{ metodo: 'efectivo', monto: venta.pago }])
+        .map(p => `${NOMBRES_METODO[p.metodo] || p.metodo}: $${p.monto.toFixed(2)}`)
+        .join('\n');
+    const cajero = obtenerNombreCajero();
+    const sucursal = localStorage.getItem('kprofit_sucursal_nombre');
+
+    const texto = [
+        `*${obtenerNombreNegocio()}*${sucursal ? ` · ${sucursal}` : ''}`,
+        `Ticket de venta`,
+        `${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}`,
+        cajero ? `Atendió: ${cajero}` : null,
+        `--------------------------`,
+        ...lineas.map(l => `${l.cantidad}x ${l.nombre} — $${(l.precio * l.cantidad).toFixed(2)}`),
+        `--------------------------`,
+        (venta.descuento || 0) > 0 ? `Subtotal: $${(venta.subtotal || venta.total + venta.descuento).toFixed(2)}\nDescuento: -$${venta.descuento.toFixed(2)}` : null,
+        `*TOTAL: $${venta.total.toFixed(2)}*`,
+        pagos,
+        venta.cambio > 0 ? `Cambio: $${venta.cambio.toFixed(2)}` : null,
+        `--------------------------`,
+        `¡Gracias por su compra!`,
+    ].filter(Boolean).join('\n');
+
+    window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto)}`, '_blank');
 };
 
 /**

@@ -212,6 +212,7 @@ async function pintarMarca() {
 
     if (!perfil) return;
     document.getElementById('marca-nombre').value = perfil.nombre_negocio || '';
+    document.getElementById('marca-whatsapp').value = perfil.whatsapp || '';
     document.getElementById('marca-color').value = perfil.color_marca || '#ea580c';
     mostrarLogoPreview(perfil.logo_url);
 }
@@ -257,12 +258,14 @@ window.guardarMarca = async function() {
     if (!user) return;
 
     const nombre = document.getElementById('marca-nombre').value.trim();
+    const whatsapp = document.getElementById('marca-whatsapp').value.trim();
     const color = document.getElementById('marca-color').value;
 
     const { error } = await supabase
         .from('perfiles')
         .update({
             nombre_negocio: nombre || null,
+            whatsapp: whatsapp || null,
             color_marca: color,
             ...(logoPendiente ? { logo_url: logoPendiente } : {})
         })
@@ -274,6 +277,7 @@ window.guardarMarca = async function() {
     try {
         const cache = JSON.parse(localStorage.getItem('kprofit_perfil_cache')) || {};
         cache.nombre_negocio = nombre || cache.nombre_negocio;
+        cache.whatsapp = whatsapp || cache.whatsapp;
         cache.color_marca = color;
         if (logoPendiente) cache.logo_url = logoPendiente;
         localStorage.setItem('kprofit_perfil_cache', JSON.stringify(cache));
@@ -402,22 +406,65 @@ async function pintarSucursales() {
     // Cajeros del negocio y su sucursal anclada
     const { data: perfs } = await supabase
         .from('perfiles')
-        .select('id, nombre, nombre_negocio, whatsapp, rol, sucursal_id')
+        .select('id, nombre, nombre_negocio, whatsapp, rol, sucursal_id, activo')
         .eq('negocio_id', user.negocioId);
     const cajeros = (perfs || []).filter(p => p.rol === 'cajero');
 
     listaC.innerHTML = cajeros.length
-        ? cajeros.map(c => `
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-950 border border-slate-800 rounded-2xl mb-3">
-                <span class="font-bold text-white text-sm truncate">👤 ${c.nombre || c.nombre_negocio || c.whatsapp || `Cajero ${c.id.slice(0, 8)}`}</span>
-                <select onchange="asignarCajero('${c.id}', this.value)"
-                        class="bg-slate-900 border border-slate-700 p-3 rounded-xl text-xs font-bold text-white cursor-pointer outline-none focus:border-orange-500">
-                    <option value="">🏪 Matriz</option>
-                    ${sucursalesConfig.map(s => `<option value="${s.id}" ${c.sucursal_id === s.id ? 'selected' : ''}>🏬 ${s.nombre}</option>`).join('')}
-                </select>
-            </div>`).join('')
+        ? cajeros.map(c => {
+            const apagado = c.activo === false;
+            return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-950 border border-slate-800 rounded-2xl mb-3 ${apagado ? 'opacity-50' : ''}">
+                <span class="font-bold text-white text-sm truncate">
+                    ${apagado ? '🚫' : '👤'} ${c.nombre || c.nombre_negocio || c.whatsapp || `Cajero ${c.id.slice(0, 8)}`}
+                    ${apagado ? '<span class="text-[9px] text-red-400 uppercase font-black ml-2">desactivado</span>' : ''}
+                </span>
+                <div class="flex items-center gap-2">
+                    <select onchange="asignarCajero('${c.id}', this.value)"
+                            class="bg-slate-900 border border-slate-700 p-3 rounded-xl text-xs font-bold text-white cursor-pointer outline-none focus:border-orange-500">
+                        <option value="">🏪 Matriz</option>
+                        ${sucursalesConfig.map(s => `<option value="${s.id}" ${c.sucursal_id === s.id ? 'selected' : ''}>🏬 ${s.nombre}</option>`).join('')}
+                    </select>
+                    <button onclick="resetCajero('${c.id}', '${(c.nombre || 'cajero').replace(/'/g, '')}')" title="Nueva contraseña temporal"
+                            class="bg-slate-900 hover:bg-slate-700 border border-slate-700 px-3 py-3 rounded-xl text-xs transition-colors">🔑</button>
+                    <button onclick="toggleCajero('${c.id}', ${apagado})" title="${apagado ? 'Reactivar' : 'Desactivar'}"
+                            class="bg-slate-900 hover:bg-slate-700 border ${apagado ? 'border-green-700' : 'border-red-900'} px-3 py-3 rounded-xl text-xs transition-colors">${apagado ? '✅' : '🚫'}</button>
+                </div>
+            </div>`;
+        }).join('')
         : '<p class="text-slate-600 text-sm italic">Sin cajeros registrados.</p>';
 }
+
+// Helper: invoca la Edge Function de empleados y muestra el error real
+async function accionEmpleado(body) {
+    const { data, error } = await supabase.functions.invoke('crear-empleado', { body });
+    if (error) {
+        const detalle = await error.context?.json?.().catch(() => null);
+        throw new Error(detalle?.error || error.message);
+    }
+    if (data?.error) throw new Error(data.error);
+    return data;
+}
+
+window.resetCajero = async function(empleadoId, nombre) {
+    if (!confirm(`¿Generar contraseña nueva para ${nombre}? La anterior deja de funcionar.`)) return;
+    try {
+        const data = await accionEmpleado({ action: 'reset_password', empleado_id: empleadoId });
+        alert(`Nueva contraseña de ${nombre}:\n\n${data.password}\n\nPásala al empleado — solo se muestra una vez.`);
+    } catch (e) {
+        alert('No se pudo reiniciar: ' + e.message);
+    }
+};
+
+window.toggleCajero = async function(empleadoId, estaApagado) {
+    const accion = estaApagado ? 'reactivar' : 'desactivar';
+    try {
+        await accionEmpleado({ action: accion, empleado_id: empleadoId });
+        pintarSucursales();
+    } catch (e) {
+        alert('No se pudo ' + accion + ': ' + e.message);
+    }
+};
 
 // Alta self-service de cajeros vía Edge Function (la service_role
 // nunca toca el navegador). Ver supabase/functions/crear-empleado.
@@ -432,14 +479,7 @@ window.crearCajero = async function() {
     estado.innerText = 'Creando...';
 
     try {
-        const { data, error } = await supabase.functions.invoke('crear-empleado', {
-            body: { email, password, nombre, sucursal_id }
-        });
-        if (error) {
-            const detalle = await error.context?.json?.().catch(() => null);
-            estado.innerText = '✗ Error';
-            return alert('No se pudo crear: ' + (detalle?.error || error.message));
-        }
+        await accionEmpleado({ action: 'crear', email, password, nombre, sucursal_id });
         estado.innerText = `✓ ${nombre} creado — ya puede entrar con su correo`;
         ['emp-nombre', 'emp-email', 'emp-password'].forEach(id => document.getElementById(id).value = '');
         pintarSucursales();

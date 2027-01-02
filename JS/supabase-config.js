@@ -130,6 +130,15 @@ async function obtenerUsuario() {
         return null;
     }
 
+    // Un cajero desactivado (Equipo > 🚫) queda fuera aunque su
+    // sesión siga viva — el ban de Auth ya impide entrar de nuevo.
+    if (perfil && perfil.activo === false) {
+        alert('Tu cuenta fue desactivada. Contacta al administrador del negocio.');
+        await supabase.auth.signOut();
+        window.location.href = '../index.html';
+        return null;
+    }
+
     const rol = perfil?.rol || 'admin';
     const negocioId = perfil?.negocio_id || user.id;
     const sucursalId = perfil?.sucursal_id ?? null;
@@ -162,6 +171,8 @@ async function obtenerUsuario() {
         rol: rol,
         sucursalId: sucursalId,
         nombre: perfil?.nombre ?? null,
+        activo: perfil?.activo !== false,
+        whatsapp: licencia.whatsapp ?? perfil?.whatsapp ?? null,
         fecha_vencimiento: licencia.fecha_vencimiento,
         nombre_negocio: nombreNegocio,
         logo_url: licencia.logo_url ?? perfil?.logo_url ?? null,
@@ -281,7 +292,7 @@ function usuarioOfflineCacheado(uid) {
     try {
         const cache = JSON.parse(localStorage.getItem('kprofit_perfil_cache'));
         const hoy = new Date().toISOString().slice(0, 10);
-        if (cache && cache.id === uid && cache.fecha_vencimiento >= hoy) {
+        if (cache && cache.id === uid && cache.fecha_vencimiento >= hoy && cache.activo !== false) {
             if (cache.rol === 'cajero' && !window.location.pathname.endsWith('ventas.html')) {
                 window.location.href = 'ventas.html';
                 return null;

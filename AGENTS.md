@@ -101,6 +101,16 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   update) — solo el dueño puede llamarla. En Finanzas el corte puede
   filtrarse por cajero; en Configuración → Equipo el dueño crea
   cajeros con correo+password+nombre+sucursal sin tocar el dashboard.
+- `supabase/equipo.sql`: `perfiles.activo` (flag de UI; el bloqueo
+  real es el ban de Auth). La Edge Function `crear-empleado` acepta
+  acciones `desactivar`/`reactivar`/`reset_password` (genera y
+  devuelve contraseña temporal). `obtenerUsuario()` expulsa sesiones
+  con activo=false. **Obligatoria** para que Equipo muestre estado.
+- **WhatsApp**: `perfiles.whatsapp` (del negocio) se edita en
+  Configuración → Mi Marca y se imprime en el pie del ticket
+  ("Pedidos: <num>"). El botón "📲 Enviar por WhatsApp" del panel de
+  venta exitosa abre wa.me con el ticket en texto al número del
+  CLIENTE (se pide al momento) — gratis, sin API de Meta.
 - Al cambiar la firma de un RPC hay que `drop function` primero:
   `create or replace` no altera la lista de parámetros.
 
