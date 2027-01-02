@@ -356,6 +356,100 @@ window.probarTerminal = async function() {
 };
 
 /**
+ * 4.57 SUCURSALES
+ * Lista/creadora de puntos de venta, selector de "sucursal de este
+ * dispositivo" (localStorage kprofit_sucursal_activa, lo lee el POS
+ * vía sucursalEfectiva) y ancla de cajeros a su sucursal
+ * (perfiles.sucursal_id — el dueño puede editarlo, ver sucursales.sql).
+ */
+var sucursalesConfig = [];
+
+async function pintarSucursales() {
+    const user = await obtenerUsuario();
+    if (!user) return;
+    const lista = document.getElementById('lista-sucursales');
+    const selDisp = document.getElementById('suc-dispositivo');
+    const listaC = document.getElementById('lista-cajeros');
+    if (!lista || !selDisp || !listaC) return;
+
+    const { data: sucs } = await supabase
+        .from('dev_sucursales')
+        .select('id, nombre')
+        .eq('user_id', user.negocioId)
+        .order('nombre', { ascending: true });
+    sucursalesConfig = sucs || [];
+
+    lista.innerHTML = sucursalesConfig.length
+        ? sucursalesConfig.map(s => `
+            <div class="flex justify-between items-center p-4 bg-slate-950 border border-slate-800 rounded-2xl mb-3">
+                <span class="font-bold text-white">🏬 ${s.nombre}</span>
+                <button onclick="borrarSucursal('${s.id}')" title="Eliminar sucursal"
+                        class="text-slate-600 hover:text-red-500 font-black text-sm transition-colors">✕</button>
+            </div>`).join('')
+        : '<p class="text-slate-600 text-sm italic">Sin sucursales — todo opera en Matriz.</p>';
+
+    selDisp.innerHTML = '<option value="">🏪 Matriz (bodega)</option>' +
+        sucursalesConfig.map(s => `<option value="${s.id}">🏬 ${s.nombre}</option>`).join('');
+    selDisp.value = localStorage.getItem('kprofit_sucursal_activa') || '';
+
+    // Cajeros del negocio y su sucursal anclada
+    const { data: perfs } = await supabase
+        .from('perfiles')
+        .select('id, nombre_negocio, whatsapp, rol, sucursal_id')
+        .eq('negocio_id', user.negocioId);
+    const cajeros = (perfs || []).filter(p => p.rol === 'cajero');
+
+    listaC.innerHTML = cajeros.length
+        ? cajeros.map(c => `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-950 border border-slate-800 rounded-2xl mb-3">
+                <span class="font-bold text-white text-sm truncate">${c.nombre_negocio || c.whatsapp || `Cajero ${c.id.slice(0, 8)}`}</span>
+                <select onchange="asignarCajero('${c.id}', this.value)"
+                        class="bg-slate-900 border border-slate-700 p-3 rounded-xl text-xs font-bold text-white cursor-pointer outline-none focus:border-orange-500">
+                    <option value="">🏪 Matriz</option>
+                    ${sucursalesConfig.map(s => `<option value="${s.id}" ${c.sucursal_id === s.id ? 'selected' : ''}>🏬 ${s.nombre}</option>`).join('')}
+                </select>
+            </div>`).join('')
+        : '<p class="text-slate-600 text-sm italic">Sin cajeros registrados.</p>';
+}
+
+window.crearSucursal = async function() {
+    const user = await obtenerUsuario();
+    if (!user) return;
+    const input = document.getElementById('suc-nueva');
+    const nombre = input.value.trim();
+    if (!nombre) return alert('Escribe el nombre de la sucursal');
+
+    const { error } = await supabase
+        .from('dev_sucursales')
+        .insert([{ user_id: user.negocioId, nombre }]);
+    if (error) return alert('No se pudo crear: ' + error.message);
+    input.value = '';
+    pintarSucursales();
+};
+
+window.borrarSucursal = async function(id) {
+    const s = sucursalesConfig.find(x => x.id === id);
+    if (!confirm(`¿Eliminar "${s?.nombre}"? Su stock se borra y sus ventas pasan a Matriz.`)) return;
+    const { error } = await supabase.from('dev_sucursales').delete().eq('id', id);
+    if (error) return alert('No se pudo eliminar: ' + error.message);
+    pintarSucursales();
+};
+
+window.elegirSucursalDispositivo = function() {
+    const v = document.getElementById('suc-dispositivo').value;
+    if (v) localStorage.setItem('kprofit_sucursal_activa', v);
+    else localStorage.removeItem('kprofit_sucursal_activa');
+};
+
+window.asignarCajero = async function(cajeroId, sucursalId) {
+    const { error } = await supabase
+        .from('perfiles')
+        .update({ sucursal_id: sucursalId || null })
+        .eq('id', cajeroId);
+    if (error) alert('No se pudo asignar: ' + error.message);
+};
+
+/**
  * 4.6 CAMBIAR CONTRASEÑA
  * El usuario ya está logueado, así que basta un updateUser;
  * no requiere correo ni confirmación adicional.
@@ -447,4 +541,5 @@ document.addEventListener('DOMContentLoaded', () => {
     pintarCuenta();
     pintarMarca();
     pintarTerminal();
+    pintarSucursales();
 });

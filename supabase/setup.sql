@@ -32,10 +32,12 @@
 
 drop table if exists dev_cortes cascade;
 drop table if exists dev_recetas cascade;
+drop table if exists dev_stock cascade;
 drop table if exists dev_ventas cascade;
 drop table if exists dev_cajas_financieras cascade;
 drop table if exists dev_productos cascade;
 drop table if exists dev_insumos cascade;
+drop table if exists dev_sucursales cascade;
 drop table if exists perfiles cascade;
 
 create table dev_productos (
@@ -49,15 +51,37 @@ create table dev_productos (
     created_at  timestamptz default now()
 );
 
+-- El insumo es catálogo compartido: nombre/unidad/costo. El stock
+-- vive en dev_stock, una fila por sucursal (ver sucursales.sql).
 create table dev_insumos (
     id            uuid primary key default gen_random_uuid(),
     user_id       uuid not null references auth.users(id),
     nombre        text not null,
     unidad        text,
     costo_unitario numeric default 0,
-    stock_actual  numeric default 0,
     created_at    timestamptz default now()
 );
+
+create table dev_sucursales (
+    id          uuid primary key default gen_random_uuid(),
+    user_id     uuid not null,
+    nombre      text not null,
+    activa      boolean default true,
+    created_at  timestamptz default now()
+);
+
+-- Stock por sucursal. sucursal_id NULL = "Matriz" (bodega principal).
+create table dev_stock (
+    id           uuid primary key default gen_random_uuid(),
+    user_id      uuid not null,
+    insumo_id    uuid not null references dev_insumos(id) on delete cascade,
+    sucursal_id  uuid references dev_sucursales(id) on delete cascade,
+    stock_actual numeric not null default 0,
+    updated_at   timestamptz default now()
+);
+
+create unique index dev_stock_uq
+    on dev_stock (insumo_id, coalesce(sucursal_id, '00000000-0000-0000-0000-000000000000'::uuid));
 
 create table dev_recetas (
     id                 uuid primary key default gen_random_uuid(),
@@ -80,7 +104,8 @@ create table dev_ventas (
     items         jsonb,       -- [{producto_id, cantidad}, ...] para cancelar
     cancelada     boolean default false,
     local_id      text,        -- llave idempotente de la cola offline
-    descuento     numeric default 0  -- monto descontado; subtotal = total + descuento
+    descuento     numeric default 0,  -- monto descontado; subtotal = total + descuento
+    sucursal_id   uuid references dev_sucursales(id) on delete set null  -- null = Matriz
 );
 
 create unique index dev_ventas_local_id_uidx
@@ -92,6 +117,7 @@ create table dev_cortes (
     user_id             uuid not null references auth.users(id),
     fecha               timestamptz default now(),
     total_ventas        numeric not null,
+    sucursal_id         uuid references dev_sucursales(id) on delete set null,
     num_ventas          integer default 0,
     desglose            jsonb,
     efectivo_calculado  numeric,
@@ -119,6 +145,7 @@ create table perfiles (
     negocio_id        uuid,                      -- cajero -> id del dueño
     logo_url          text,                      -- white-label (ver branding.sql)
     color_marca       text,
+    sucursal_id       uuid references dev_sucursales(id) on delete set null,  -- cajero anclado
     created_at        timestamptz default now()
 );
 
@@ -130,6 +157,8 @@ alter table dev_recetas            enable row level security;
 alter table dev_ventas             enable row level security;
 alter table dev_cortes             enable row level security;
 alter table dev_cajas_financieras  enable row level security;
+alter table dev_sucursales         enable row level security;
+alter table dev_stock              enable row level security;
 alter table perfiles               enable row level security;
 
 create or replace function public.mi_negocio()
@@ -147,13 +176,27 @@ $$;
 revoke all on function public.mi_negocio() from public;
 grant execute on function public.mi_negocio() to authenticated;
 
+-- Sucursal anclada del usuario (para cajeros; ver sucursales.sql)
+create or replace function public.mi_sucursal()
+returns uuid
+language sql
+security definer set search_path = public
+stable
+as $$
+    select sucursal_id from perfiles where id = auth.uid()
+$$;
+
+revoke all on function public.mi_sucursal() from public;
+grant execute on function public.mi_sucursal() to authenticated;
+
 -- Dueño de la fila (o su negocio) + licencia vigente DEL DUEÑO
 do $$
 declare
     t text;
     tablas text[] := array[
         'dev_productos', 'dev_insumos', 'dev_recetas',
-        'dev_ventas', 'dev_cortes', 'dev_cajas_financieras'
+        'dev_ventas', 'dev_cortes', 'dev_cajas_financieras',
+        'dev_sucursales', 'dev_stock'
     ];
 begin
     foreach t in array tablas loop
@@ -172,19 +215,22 @@ begin
     end loop;
 end $$;
 
--- El perfil se puede leer (el propio + el del dueño) y editar solo
--- en columnas de branding/contacto — nunca rol ni fecha_vencimiento.
+-- El perfil se puede leer (el propio + el del dueño + los cajeros del
+-- negocio) y editar solo en columnas de branding/contacto/sucursal —
+-- nunca rol ni fecha_vencimiento.
 create policy "own_and_owner" on perfiles for select
-    using (id = auth.uid() or id = public.mi_negocio());
+    using (id = auth.uid()
+        or id = public.mi_negocio()
+        or negocio_id = auth.uid());
 
 revoke update on public.perfiles from authenticated;
 revoke update on public.perfiles from anon;
-grant update (nombre_negocio, whatsapp, logo_url, color_marca)
+grant update (nombre_negocio, whatsapp, logo_url, color_marca, sucursal_id)
     on public.perfiles to authenticated;
 
 create policy "own_profile_update" on perfiles for update
-    using (id = auth.uid())
-    with check (id = auth.uid());
+    using (id = auth.uid() or negocio_id = auth.uid())
+    with check (id = auth.uid() or negocio_id = auth.uid());
 
 -- Bucket público para logos de marca (escritura solo en carpeta propia)
 insert into storage.buckets (id, name, public)
@@ -260,15 +306,16 @@ where not exists (
 -- venta + stock + cajas en una sola transacción (ver rpc-venta.sql)
 
 create or replace function public.registrar_venta(
-    p_items    jsonb,
-    p_total    numeric,
-    p_pago     numeric,
-    p_cambio   numeric,
-    p_fecha    timestamptz,
-    p_detalle  text,
-    p_metodos  jsonb  default null,
-    p_local_id text   default null,
-    p_descuento numeric default 0
+    p_items       jsonb,
+    p_total       numeric,
+    p_pago        numeric,
+    p_cambio      numeric,
+    p_fecha       timestamptz,
+    p_detalle     text,
+    p_metodos     jsonb   default null,
+    p_local_id    text    default null,
+    p_descuento   numeric default 0,
+    p_sucursal_id uuid    default null
 )
 returns void
 language plpgsql
@@ -277,6 +324,7 @@ declare
     item jsonb;
     ing  record;
     v_user uuid;
+    v_qty  numeric;
 begin
     if auth.uid() is null then
         raise exception 'No autenticado';
@@ -284,6 +332,12 @@ begin
 
     -- El negocio real: el dueño si es cajero, el propio si es admin
     v_user := public.mi_negocio();
+
+    -- Sucursal efectiva: un cajero siempre cobra en la suya;
+    -- el admin usa la que eligió en su dispositivo (la manda el POS).
+    if public.mi_sucursal() is not null then
+        p_sucursal_id := public.mi_sucursal();
+    end if;
 
     -- Reintento de sincronización offline: ya existe, no duplicar
     if p_local_id is not null and exists (
@@ -293,8 +347,8 @@ begin
         return;
     end if;
 
-    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id, descuento)
-    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id, p_descuento);
+    insert into dev_ventas (user_id, total_venta, pago_con, cambio, fecha, detalle_venta, metodos_pago, items, local_id, descuento, sucursal_id)
+    values (v_user, p_total, p_pago, p_cambio, p_fecha, p_detalle, p_metodos, p_items, p_local_id, p_descuento, p_sucursal_id);
 
     for item in select * from jsonb_array_elements(p_items) loop
         for ing in
@@ -303,9 +357,17 @@ begin
             where producto_id = (item->>'producto_id')::uuid
               and user_id = v_user
         loop
-            update dev_insumos
-            set stock_actual = stock_actual - (ing.cantidad_necesaria * (item->>'cantidad')::numeric)
-            where id = ing.insumo_id and user_id = v_user;
+            v_qty := ing.cantidad_necesaria * (item->>'cantidad')::numeric;
+            update dev_stock
+            set stock_actual = stock_actual - v_qty,
+                updated_at = now()
+            where insumo_id = ing.insumo_id
+              and user_id = v_user
+              and sucursal_id is not distinct from p_sucursal_id;
+            if not found then
+                insert into dev_stock (user_id, insumo_id, sucursal_id, stock_actual)
+                values (v_user, ing.insumo_id, p_sucursal_id, -v_qty);
+            end if;
         end loop;
     end loop;
 
@@ -315,8 +377,8 @@ begin
 end;
 $$;
 
-revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric) from public;
-grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric) to authenticated;
+revoke all on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric, uuid) from public;
+grant execute on function public.registrar_venta(jsonb, numeric, numeric, numeric, timestamptz, text, jsonb, text, numeric, uuid) to authenticated;
 
 
 -- ============ RPC: CANCELAR VENTA ============
@@ -333,6 +395,7 @@ declare
     item    jsonb;
     ing     record;
     v_user  uuid;
+    v_qty   numeric;
 begin
     if auth.uid() is null then
         raise exception 'No autenticado';
@@ -360,9 +423,17 @@ begin
                 where producto_id = (item->>'producto_id')::uuid
                   and user_id = v_user
             loop
-                update dev_insumos
-                set stock_actual = stock_actual + (ing.cantidad_necesaria * (item->>'cantidad')::numeric)
-                where id = ing.insumo_id and user_id = v_user;
+                v_qty := ing.cantidad_necesaria * (item->>'cantidad')::numeric;
+                update dev_stock
+                set stock_actual = stock_actual + v_qty,
+                    updated_at = now()
+                where insumo_id = ing.insumo_id
+                  and user_id = v_user
+                  and sucursal_id is not distinct from v_venta.sucursal_id;
+                if not found then
+                    insert into dev_stock (user_id, insumo_id, sucursal_id, stock_actual)
+                    values (v_user, ing.insumo_id, v_venta.sucursal_id, v_qty);
+                end if;
             end loop;
         end loop;
     end if;
@@ -396,18 +467,27 @@ declare
     v_papas    uuid; v_refresco_p uuid; v_agua_p uuid;
 begin
     -- Insumos
-    insert into dev_insumos (user_id, nombre, unidad, costo_unitario, stock_actual) values
-        (uid, 'Pollo fresco',        'kg',  65.00, 25)   returning id into v_pollo;
-    insert into dev_insumos (user_id, nombre, unidad, costo_unitario, stock_actual) values
-        (uid, 'Papa',                'kg',  28.00, 40)   returning id into v_papa;
-    insert into dev_insumos (user_id, nombre, unidad, costo_unitario, stock_actual) values
-        (uid, 'Aceite vegetal',      'lt',  48.00, 20)   returning id into v_aceite;
-    insert into dev_insumos (user_id, nombre, unidad, costo_unitario, stock_actual) values
-        (uid, 'Harina para empanizar','kg', 35.00, 10)   returning id into v_harina;
-    insert into dev_insumos (user_id, nombre, unidad, costo_unitario, stock_actual) values
-        (uid, 'Refresco 600ml',      'pza', 18.00, 48)   returning id into v_refresco;
-    insert into dev_insumos (user_id, nombre, unidad, costo_unitario, stock_actual) values
-        (uid, 'Agua embotellada',    'pza', 10.00, 36)   returning id into v_agua;
+    insert into dev_insumos (user_id, nombre, unidad, costo_unitario) values
+        (uid, 'Pollo fresco',        'kg',  65.00)   returning id into v_pollo;
+    insert into dev_insumos (user_id, nombre, unidad, costo_unitario) values
+        (uid, 'Papa',                'kg',  28.00)   returning id into v_papa;
+    insert into dev_insumos (user_id, nombre, unidad, costo_unitario) values
+        (uid, 'Aceite vegetal',      'lt',  48.00)   returning id into v_aceite;
+    insert into dev_insumos (user_id, nombre, unidad, costo_unitario) values
+        (uid, 'Harina para empanizar','kg', 35.00)   returning id into v_harina;
+    insert into dev_insumos (user_id, nombre, unidad, costo_unitario) values
+        (uid, 'Refresco 600ml',      'pza', 18.00)   returning id into v_refresco;
+    insert into dev_insumos (user_id, nombre, unidad, costo_unitario) values
+        (uid, 'Agua embotellada',    'pza', 10.00)   returning id into v_agua;
+
+    -- Stock inicial en la Matriz (sucursal_id null)
+    insert into dev_stock (user_id, insumo_id, sucursal_id, stock_actual) values
+        (uid, v_pollo,    null, 25),
+        (uid, v_papa,     null, 40),
+        (uid, v_aceite,   null, 20),
+        (uid, v_harina,   null, 10),
+        (uid, v_refresco, null, 48),
+        (uid, v_agua,     null, 36);
 
     -- Productos (categoria debe coincidir con los filtros: paquetes/extras/bebidas)
     insert into dev_productos (user_id, icono, nombre, descripcion, categoria, precio_venta) values

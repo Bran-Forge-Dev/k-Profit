@@ -80,6 +80,18 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   `update perfiles set rol='cajero', negocio_id='UUID_DUENO'`.
   La licencia siempre se valida contra el dueño. **Obligatoria**:
   sin ella las consultas por `user.negocioId` fallan.
+- `supabase/sucursales.sql`: multi-sucursal. `dev_sucursales`
+  (puntos de venta del negocio) + `dev_stock` (stock por sucursal;
+  `sucursal_id` NULL = Matriz — el insumo queda como catálogo
+  compartido y `dev_insumos.stock_actual` ya no existe).
+  `sucursal_id` en dev_ventas/dev_cortes/perfiles + `mi_sucursal()`.
+  `registrar_venta` gana `p_sucursal_id` (un cajero siempre cobra
+  en su sucursal anclada; el admin manda la que eligió en el
+  dispositivo). `cancelar_venta` devuelve stock a la sucursal de
+  la venta. El dueño puede leer los perfiles de sus cajeros y
+  editarles `sucursal_id` (política + grant por columna).
+  **Obligatoria**: el POS siempre manda `p_sucursal_id` y el
+  inventario lee/escribe `dev_stock`.
 - Al cambiar la firma de un RPC hay que `drop function` primero:
   `create or replace` no altera la lista de parámetros.
 
@@ -91,6 +103,13 @@ En modo demo, `index.html` muestra el botón "Explorar Demo sin registro"
   (redirección en `obtenerUsuario()`) y el nav se le oculta solo.
   La restricción es de interfaz; el RLS le da al cajero los mismos
   permisos sobre los datos del negocio que al dueño.
+- **Sucursales**: `sucursalEfectiva(user)` (en supabase-config.js)
+  resuelve en qué sucursal opera el dispositivo: el cajero usa
+  `user.sucursalId` (de su perfil); el admin usa
+  `localStorage.kprofit_sucursal_activa`, elegida en Configuración.
+  La venta lleva `sucursal_id` y el badge del POS la muestra. En
+  Inventario y Finanzas el admin tiene selector
+  (Todas/Matriz/cada sucursal, persistido en localStorage).
 - **Descuentos**: botón 🏷️ en el modal de cobro; % o monto fijo sobre el
   subtotal del carrito (`totalCarrito()`). El descuento se recalcula al
   abrir el modal; el ticket muestra Subtotal/Descuento/Total.

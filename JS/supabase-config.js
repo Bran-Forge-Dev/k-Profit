@@ -132,6 +132,7 @@ async function obtenerUsuario() {
 
     const rol = perfil?.rol || 'admin';
     const negocioId = perfil?.negocio_id || user.id;
+    const sucursalId = perfil?.sucursal_id ?? null;
 
     // La licencia SIEMPRE es la del dueño del negocio; un cajero no
     // depende de su propia fecha de vencimiento.
@@ -159,6 +160,7 @@ async function obtenerUsuario() {
         id: user.id,
         negocioId: negocioId,
         rol: rol,
+        sucursalId: sucursalId,
         fecha_vencimiento: licencia.fecha_vencimiento,
         nombre_negocio: nombreNegocio,
         logo_url: licencia.logo_url ?? perfil?.logo_url ?? null,
@@ -173,6 +175,7 @@ async function obtenerUsuario() {
 
     user.negocioId = negocioId;
     user.rol = rol;
+    user.sucursalId = sucursalId;
     return user;
 }
 
@@ -281,10 +284,18 @@ function usuarioOfflineCacheado(uid) {
                 window.location.href = 'ventas.html';
                 return null;
             }
-            return { id: uid, negocioId: cache.negocioId || uid, rol: cache.rol || 'admin' };
+            return { id: uid, negocioId: cache.negocioId || uid, rol: cache.rol || 'admin', sucursalId: cache.sucursalId ?? null };
         }
     } catch (e) { /* caché corrupto */ }
     alert('Sin conexión y sin una licencia verificada en este dispositivo. Conecta a internet para continuar.');
     window.location.href = '../index.html';
     return null;
 }
+
+// Sucursal que opera ESTE dispositivo. El cajero usa la de su perfil;
+// el admin la elige en Configuración > Sucursales (guardada por
+// dispositivo). null = Matriz (bodega principal).
+window.sucursalEfectiva = function (user) {
+    if (user?.rol === 'cajero') return user.sucursalId || null;
+    return localStorage.getItem('kprofit_sucursal_activa') || null;
+};

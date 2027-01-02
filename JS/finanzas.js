@@ -7,7 +7,11 @@ var elGastos = document.getElementById('caja-gastos');
 var elSalario = document.getElementById('caja-salario');
 var tablaMovimientos = document.getElementById('tabla-movimientos-body');
 var selectorFecha = document.getElementById('filtro-fecha');
+var selectorSucursal = document.getElementById('selector-sucursal');
 var ventasCache = [];   // para reimprimir tickets desde el historial
+var sucursalesDB = [];
+// 'todas' = todo el negocio; 'matriz' = sucursal_id null; uuid = una sucursal
+var sucursalSel = localStorage.getItem('kprofit_fin_sucursal') || 'todas';
 
 /**
  * FUNCIÓN AUXILIAR: Obtener fecha local en formato AAAA-MM-DD
@@ -34,20 +38,68 @@ async function cargarFinanzasReales() {
         if (selectorFecha) selectorFecha.value = fechaFiltro;
     }
 
+    // Sucursales del negocio (selector se oculta si no hay ninguna)
+    const { data: sucs } = await supabase
+        .from('dev_sucursales')
+        .select('id, nombre')
+        .eq('user_id', user.negocioId)
+        .eq('activa', true)
+        .order('nombre', { ascending: true });
+    sucursalesDB = sucs || [];
+    renderizarSelectorSucursal();
+
     // Filtramos por fecha y por user_id para que los reportes sean privados
-    const { data: ventas, error: errV } = await supabase
+    let query = supabase
         .from('dev_ventas')
         .select('*')
         .eq('user_id', user.negocioId)
         .gte('fecha', `${fechaFiltro}T00:00:00Z`)
-        .lte('fecha', `${fechaFiltro}T23:59:59Z`)
-        .order('fecha', { ascending: false });
+        .lte('fecha', `${fechaFiltro}T23:59:59Z`);
+
+    if (sucursalSel === 'matriz') query = query.is('sucursal_id', null);
+    else if (sucursalSel !== 'todas') query = query.eq('sucursal_id', sucursalSel);
+
+    const { data: ventas, error: errV } = await query.order('fecha', { ascending: false });
 
     if (errV) return console.error("Error cargando ventas:", errV.message);
 
     ventasCache = ventas || [];
     actualizarInterfazFinanzas(ventas);
 }
+
+// Nombre legible de la sucursal seleccionada (para cortes y tickets)
+function nombreSucursalSel() {
+    if (sucursalSel === 'todas') return 'Todas las sucursales';
+    if (sucursalSel === 'matriz') return 'Matriz';
+    return sucursalesDB.find(s => s.id === sucursalSel)?.nombre || 'Sucursal';
+}
+
+// UUID de la sucursal seleccionada, null si es Matriz o Todas
+function sucursalIdSel() {
+    return (sucursalSel === 'todas' || sucursalSel === 'matriz') ? null : sucursalSel;
+}
+
+function renderizarSelectorSucursal() {
+    if (!selectorSucursal) return;
+    if (sucursalesDB.length === 0) { selectorSucursal.classList.add('hidden'); return; }
+    selectorSucursal.classList.remove('hidden');
+    selectorSucursal.innerHTML =
+        '<option value="todas">📦 Todas</option>' +
+        '<option value="matriz">🏪 Matriz</option>' +
+        sucursalesDB.map(s => `<option value="${s.id}">🏬 ${s.nombre}</option>`).join('');
+    selectorSucursal.value = sucursalSel;
+    if (selectorSucursal.value !== sucursalSel) {
+        selectorSucursal.value = 'todas';
+        sucursalSel = 'todas';
+    }
+}
+
+window.cambiarSucursalFin = function() {
+    sucursalSel = selectorSucursal.value;
+    localStorage.setItem('kprofit_fin_sucursal', sucursalSel);
+    cargarFinanzasReales();
+    cargarUltimoCorte();
+};
 
 /**
  * 3. RENDERIZADO DE LA INTERFAZ
@@ -177,7 +229,7 @@ window.exportarReportePDF = async function() {
     doc.setFontSize(22);
     doc.text('K-PROFIT | CORTE DE CAJA', 14, 25);
     doc.setFontSize(10);
-    doc.text(`FECHA SELECCIONADA: ${fecha}`, 14, 33);
+    doc.text(`FECHA SELECCIONADA: ${fecha}   |   SUCURSAL: ${nombreSucursalSel().toUpperCase()}`, 14, 33);
 
     doc.setTextColor(0, 0, 0);
     doc.text('RESUMEN FINANCIERO:', 14, 55);
@@ -305,9 +357,9 @@ window.abrirCorte = () => {
     const ventasVigentes = ventasCache.filter(v => !v.cancelada);
     const resumen = resumenPorMetodo(ventasVigentes);
     const totalDia = ventasVigentes.reduce((acc, v) => acc + parseFloat(v.total_venta || 0), 0);
-    corteResumen = { ...resumen, totalDia, numVentas: ventasVigentes.length, fecha: selectorFecha?.value || obtenerFechaLocalActual() };
+    corteResumen = { ...resumen, totalDia, numVentas: ventasVigentes.length, fecha: selectorFecha?.value || obtenerFechaLocalActual(), sucursal: nombreSucursalSel() };
 
-    document.getElementById('corte-fecha').innerText = corteResumen.fecha;
+    document.getElementById('corte-fecha').innerText = `${corteResumen.fecha} · ${corteResumen.sucursal}`;
     document.getElementById('corte-num-ventas').innerText = corteResumen.numVentas;
     document.getElementById('corte-total').innerText = `$${totalDia.toFixed(2)}`;
     document.getElementById('corte-descuentos').innerText = `-$${resumen.descuentosTotal.toFixed(2)}`;
@@ -348,6 +400,7 @@ window.guardarCorte = async () => {
 
     const { error } = await supabase.from('dev_cortes').insert({
         user_id: user.negocioId,
+        sucursal_id: sucursalIdSel(),
         total_ventas: corteResumen.totalDia,
         num_ventas: corteResumen.numVentas,
         desglose: {
@@ -380,7 +433,7 @@ window.imprimirCorte = () => {
     document.getElementById('ticket-impresion').innerHTML = `
         <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>CORTE DE CAJA</div>
         <div class="t-linea"></div>
-        <div>${corteResumen.fecha} · ${corteResumen.numVentas} ventas</div>
+        <div>${corteResumen.fecha} · ${corteResumen.numVentas} ventas · ${corteResumen.sucursal}</div>
         <div class="t-linea"></div>
         <div class="t-fila"><span>TOTAL VENDIDO</span><span>$${corteResumen.totalDia.toFixed(2)}</span></div>
         <div class="t-fila"><span>Transferencia</span><span>$${corteResumen.transferencia.toFixed(2)}</span></div>
@@ -403,10 +456,14 @@ async function cargarUltimoCorte() {
     const user = await obtenerUsuario();
     if (!user) return;
 
-    const { data: corte } = await supabase
+    let q = supabase
         .from('dev_cortes')
         .select('fecha, diferencia')
-        .eq('user_id', user.negocioId)
+        .eq('user_id', user.negocioId);
+    if (sucursalSel === 'matriz') q = q.is('sucursal_id', null);
+    else if (sucursalSel !== 'todas') q = q.eq('sucursal_id', sucursalSel);
+
+    const { data: corte } = await q
         .order('fecha', { ascending: false })
         .limit(1)
         .maybeSingle();

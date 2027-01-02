@@ -1,6 +1,10 @@
 -- ============================================================
 -- K-PROFIT · CANCELACIÓN DE VENTAS + IDEMPOTENCIA (migración)
 -- ============================================================
+-- ⚠️ SUPERADO por supabase/sucursales.sql: esa migración recrea
+-- cancelar_venta devolviendo stock a dev_stock por sucursal. Corre
+-- este archivo solo en instalaciones SIN multi-sucursal.
+--
 -- Corre esto UNA VEZ en el SQL Editor, DESPUÉS de pagos-mixtos.sql.
 --
 -- 1. dev_ventas gana 3 columnas:

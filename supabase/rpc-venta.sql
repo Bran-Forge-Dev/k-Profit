@@ -1,6 +1,10 @@
 -- ============================================================
 -- K-PROFIT · VENTA ATÓMICA (RPC)
 -- ============================================================
+-- ⚠️ SUPERADO por supabase/sucursales.sql: esa migración recrea
+-- registrar_venta con p_sucursal_id y stock en dev_stock. Corre
+-- este archivo solo en instalaciones SIN multi-sucursal.
+--
 -- Corre esto UNA VEZ en el SQL Editor.
 --
 -- Antes: el frontend hacia ~10 llamadas separadas (venta + un update

@@ -315,7 +315,8 @@ async function sincronizarCola() {
             p_detalle: venta.detalle,
             p_metodos: venta.metodos,
             p_local_id: venta.local_id,
-            p_descuento: venta.descuento || 0
+            p_descuento: venta.descuento || 0,
+            p_sucursal_id: venta.sucursal_id ?? null
         });
 
         if (error) {
@@ -369,7 +370,8 @@ window.confirmarVenta = async () => {
         cambio: res.cambio,
         fecha: new Date(ahora.getTime() - tzo).toISOString(),
         detalle: carrito.map(p => `${p.cantidad}x ${p.nombre}`).join(', '),
-        metodos: res.pagos
+        metodos: res.pagos,
+        sucursal_id: sucursalEfectiva(user)
     };
 
     return finalizarVenta(venta);
@@ -400,7 +402,8 @@ async function finalizarVenta(venta) {
             p_detalle: venta.detalle,
             p_metodos: venta.metodos,
             p_local_id: venta.local_id,
-            p_descuento: venta.descuento || 0
+            p_descuento: venta.descuento || 0,
+            p_sucursal_id: venta.sucursal_id ?? null
         });
 
         if (error) {
@@ -472,7 +475,8 @@ window.cobrarConTerminal = async () => {
         descuento: montoDesc,
         total: total,
         fecha: new Date(ahora.getTime() - tzo).toISOString(),
-        detalle: carrito.map(p => `${p.cantidad}x ${p.nombre}`).join(', ')
+        detalle: carrito.map(p => `${p.cantidad}x ${p.nombre}`).join(', '),
+        sucursal_id: sucursalEfectiva(user)
     };
 
     // Si el efectivo cubre todo, ni se llama a la terminal
@@ -593,7 +597,7 @@ function construirTicket(venta) {
     const logo = obtenerLogoNegocio();
     document.getElementById('ticket-impresion').innerHTML = `
         ${logo ? `<div class="t-centro"><img src="${logo}" style="width:48px;height:48px;object-fit:cover;margin:0 auto 4px;border-radius:6px;" alt=""></div>` : ''}
-        <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Ticket de venta</div>
+        <div class="t-centro"><b>${obtenerNombreNegocio()}</b><br>Ticket de venta${localStorage.getItem('kprofit_sucursal_nombre') ? ` · ${localStorage.getItem('kprofit_sucursal_nombre')}` : ''}</div>
         <div class="t-linea"></div>
         <div>${fecha.toLocaleDateString('es-MX')} ${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
         <div class="t-linea"></div>
@@ -675,10 +679,33 @@ window.resaltarFiltro = (cat, btn) => {
 window.addEventListener('online', () => { actualizarBadgeOffline(); sincronizarCola(); });
 window.addEventListener('offline', actualizarBadgeOffline);
 
+// Badge de la sucursal que opera este POS (solo si el negocio tiene
+// sucursales registradas — un negocio de una sola sede no ve nada).
+async function pintarSucursalActual() {
+    const badge = document.getElementById('badge-sucursal');
+    if (!badge) return;
+    const user = usuarioCache || await obtenerUsuario();
+    if (!user) return;
+    usuarioCache = user;
+
+    const { data: sucs } = await supabase
+        .from('dev_sucursales')
+        .select('id, nombre')
+        .eq('user_id', user.negocioId);
+    if (!sucs || sucs.length === 0) return;
+
+    const sucId = sucursalEfectiva(user);
+    const suc = sucs.find(s => s.id === sucId);
+    badge.innerText = suc ? `🏬 ${suc.nombre}` : '🏪 Matriz';
+    badge.classList.remove('hidden');
+    localStorage.setItem('kprofit_sucursal_nombre', suc ? suc.nombre : 'Matriz');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     cargarCatalogoDinamico();
     actualizarInterfaz();
     actualizarBadgeOffline();
     sincronizarCola();
     detectarTerminal();
+    pintarSucursalActual();
 });

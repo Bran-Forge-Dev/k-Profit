@@ -3,12 +3,17 @@
  */
 var insumosDB = [];
 var recetasDB = [];
+var sucursalesDB = [];
+var stockDB = [];
 var editandoId = null;
+// 'todas' = suma de todas las sucursales; 'matriz' = bodega principal; uuid = una sucursal
+var sucursalSel = localStorage.getItem('kprofit_inv_sucursal') || 'todas';
 
 // Referencias al DOM
 var tbody = document.getElementById('tabla-insumos');
 var modalInsumo = document.getElementById('modal-insumo');
 var selectorProducto = document.getElementById('selector-producto-analisis');
+var selectorSucursal = document.getElementById('selector-sucursal');
 
 /**
  * 2. CARGA DE DATOS DESDE SUPABASE (Tablas dev_)
@@ -43,10 +48,27 @@ async function cargarDatosInventario() {
         .eq('user_id', user.negocioId)
         .order('nombre', { ascending: true });
 
+    // D. Sucursales + stock por sucursal (ver supabase/sucursales.sql)
+    const { data: sucursales } = await supabase
+        .from('dev_sucursales')
+        .select('id, nombre')
+        .eq('user_id', user.negocioId)
+        .eq('activa', true)
+        .order('nombre', { ascending: true });
+
+    const { data: stock } = await supabase
+        .from('dev_stock')
+        .select('id, insumo_id, sucursal_id, stock_actual')
+        .eq('user_id', user.negocioId);
+
     if (errI || errR || errP) return console.error("Error cargando datos de inventario");
 
     insumosDB = insumos || [];
     recetasDB = recetas || [];
+    sucursalesDB = sucursales || [];
+    stockDB = stock || [];
+
+    renderizarSelectorSucursal();
 
     // Llenar selector dinámicamente
     if (selectorProducto) {
@@ -58,6 +80,40 @@ async function cargarDatosInventario() {
     actualizarResumenSuperior();
     actualizarAnalisisMargen();
 }
+
+// Stock de un insumo según la sucursal seleccionada ('todas' suma todo)
+function stockDe(insumoId) {
+    return stockDB.reduce((acc, s) => {
+        if (s.insumo_id !== insumoId) return acc;
+        if (sucursalSel === 'todas') return acc + (s.stock_actual || 0);
+        const esMatriz = s.sucursal_id === null;
+        if (sucursalSel === 'matriz' ? esMatriz : s.sucursal_id === sucursalSel)
+            return acc + (s.stock_actual || 0);
+        return acc;
+    }, 0);
+}
+
+function renderizarSelectorSucursal() {
+    if (!selectorSucursal) return;
+    if (sucursalesDB.length === 0) { selectorSucursal.classList.add('hidden'); return; }
+    selectorSucursal.classList.remove('hidden');
+    selectorSucursal.innerHTML =
+        '<option value="todas">📦 Todas las sucursales</option>' +
+        '<option value="matriz">🏪 Matriz (bodega)</option>' +
+        sucursalesDB.map(s => `<option value="${s.id}">🏬 ${s.nombre}</option>`).join('');
+    selectorSucursal.value = sucursalSel;
+    if (selectorSucursal.value !== sucursalSel) {
+        selectorSucursal.value = 'todas';
+        sucursalSel = 'todas';
+    }
+}
+
+window.cambiarSucursalInv = function() {
+    sucursalSel = selectorSucursal.value;
+    localStorage.setItem('kprofit_inv_sucursal', sucursalSel);
+    renderizarTablaInsumos();
+    actualizarResumenSuperior();
+};
 
 /**
  * 3. RENDERIZADO DE INTERFAZ (TABLA Y RESUMEN)
@@ -73,7 +129,7 @@ function renderizarTablaInsumos() {
                 <td class="p-6 text-slate-500 italic uppercase text-xs tracking-widest">${item.unidad}</td>
                 <td class="p-6 text-center">
                     <span class="bg-slate-950 px-3 py-1 rounded-full font-mono text-orange-400 border border-orange-500/20 shadow-inner">
-                        ${item.stock_actual.toLocaleString()} <small class="text-[9px] uppercase">${item.unidad}</small>
+                        ${stockDe(item.id).toLocaleString()} <small class="text-[9px] uppercase">${item.unidad}</small>
                     </span>
                 </td>
                 <td class="p-6 font-mono text-green-400 text-center font-bold">$${parseFloat(item.costo_unitario).toFixed(4)}</td>
@@ -89,9 +145,9 @@ function actualizarResumenSuperior() {
     const papa = insumosDB.find(i => i.nombre.toLowerCase().includes('papa'));
 
     if(document.getElementById('resumen-pollo-stock')) 
-        document.getElementById('resumen-pollo-stock').innerText = pollo ? `${pollo.stock_actual.toLocaleString()} ${pollo.unidad}` : '0 gr';
+        document.getElementById('resumen-pollo-stock').innerText = pollo ? `${stockDe(pollo.id).toLocaleString()} ${pollo.unidad}` : '0 gr';
     if(document.getElementById('resumen-papa-stock'))
-        document.getElementById('resumen-papa-stock').innerText = papa ? `${papa.stock_actual.toLocaleString()} ${papa.unidad}` : '0 gr';
+        document.getElementById('resumen-papa-stock').innerText = papa ? `${stockDe(papa.id).toLocaleString()} ${papa.unidad}` : '0 gr';
     if(document.getElementById('resumen-total-items'))
         document.getElementById('resumen-total-items').innerText = `${insumosDB.length} Items`;
 }
@@ -255,10 +311,25 @@ function fijarUnidad(valor) {
 
 window.cambioUnidad = function() {
     const u = document.getElementById('insumo-unidad').value;
-    document.getElementById('label-unidad-dinamica').innerText = u;
+    document.querySelectorAll('.unidad-dinamica').forEach(el => el.innerText = u);
     const lblCosto = document.getElementById('label-unidad-costo');
     if (lblCosto) lblCosto.innerText = u;
     recalcularCostoCompra();
+}
+
+// Un input de "surtir" por sucursal (Matriz siempre existe)
+function buildStockInputs() {
+    const cont = document.getElementById('stock-por-sucursal');
+    if (!cont) return;
+    const u = document.getElementById('insumo-unidad').value || 'gr';
+    const sucs = [{ id: 'matriz', nombre: '🏪 Matriz' },
+        ...sucursalesDB.map(s => ({ id: s.id, nombre: `🏬 ${s.nombre}` }))];
+    cont.innerHTML = sucs.map(s => `
+        <div class="flex items-center justify-between gap-3">
+            <span class="text-[10px] font-black uppercase tracking-widest text-slate-500 w-28 text-left truncate">${s.nombre}</span>
+            <input type="number" data-sucursal="${s.id}" placeholder="0" class="flex-1 max-w-[140px] bg-transparent text-2xl font-black outline-none text-white text-center border-b-2 border-slate-800 focus:border-orange-500 transition-all font-mono">
+            <span class="unidad-dinamica text-slate-600 font-black uppercase text-sm w-10 text-left">${u}</span>
+        </div>`).join('');
 }
 
 // Compra asistida: cantidad comprada + total pagado -> costo unitario
@@ -288,10 +359,10 @@ window.prepararNuevo = function() {
     editandoId = null;
     document.getElementById('insumo-nombre').value = '';
     document.getElementById('insumo-costo').value = '';
-    document.getElementById('insumo-stock-nuevo').value = ''; 
     document.getElementById('insumo-cant-compra').value = '';
     document.getElementById('insumo-costo-compra').value = '';
     fijarUnidad('gr');
+    buildStockInputs();
     document.getElementById('modal-titulo').innerText = "Nuevo Insumo";
     modalInsumo.classList.remove('hidden');
 }
@@ -301,10 +372,10 @@ window.prepararEdicion = function(id) {
     editandoId = id;
     document.getElementById('insumo-nombre').value = item.nombre;
     document.getElementById('insumo-costo').value = item.costo_unitario;
-    document.getElementById('insumo-stock-nuevo').value = ''; 
     document.getElementById('insumo-cant-compra').value = '';
     document.getElementById('insumo-costo-compra').value = '';
     fijarUnidad(item.unidad);
+    buildStockInputs();
     document.getElementById('modal-titulo').innerText = `Surtir ${item.nombre}`;
     modalInsumo.classList.remove('hidden');
 }
@@ -318,31 +389,51 @@ window.guardarInsumo = async function() {
     const n = document.getElementById('insumo-nombre').value;
     const u = document.getElementById('insumo-unidad').value.toLowerCase();
     const c = parseFloat(document.getElementById('insumo-costo').value) || 0;
-    const s = parseFloat(document.getElementById('insumo-stock-nuevo').value) || 0;
+
+    // Cantidades a surtir por sucursal (vacío o 0 = no toca esa sucursal)
+    const ajustes = [...document.querySelectorAll('#stock-por-sucursal input')]
+        .map(el => ({
+            suc: el.dataset.sucursal === 'matriz' ? null : el.dataset.sucursal,
+            val: parseFloat(el.value) || 0
+        }))
+        .filter(a => a.val !== 0);
 
     if (!n) return alert("El nombre es obligatorio");
 
+    let insumoId = editandoId;
     if (editandoId) {
-        const itemActual = insumosDB.find(i => i.id === editandoId);
         const { error } = await supabase
             .from('dev_insumos')
-            .update({ 
-                nombre: n, 
-                unidad: u, 
-                costo_unitario: c, 
-                stock_actual: itemActual.stock_actual + s 
-            })
+            .update({ nombre: n, unidad: u, costo_unitario: c })
             .eq('id', editandoId)
             .eq('user_id', user.negocioId);
-        if (error) alert("Error al actualizar");
+        if (error) return alert("Error al actualizar: " + error.message);
     } else {
-        await supabase.from('dev_insumos').insert([{ 
-            user_id: user.negocioId,
-            nombre: n, 
-            unidad: u, 
-            costo_unitario: c, 
-            stock_actual: s 
-        }]);
+        const { data, error } = await supabase
+            .from('dev_insumos')
+            .insert([{ user_id: user.negocioId, nombre: n, unidad: u, costo_unitario: c }])
+            .select('id')
+            .single();
+        if (error) return alert("Error al guardar: " + error.message);
+        insumoId = data.id;
+    }
+
+    // Stock por sucursal: actualiza la fila dev_stock existente o la crea
+    for (const a of ajustes) {
+        const fila = stockDB.find(s => s.insumo_id === insumoId &&
+            (a.suc === null ? s.sucursal_id === null : s.sucursal_id === a.suc));
+        if (fila) {
+            await supabase.from('dev_stock')
+                .update({ stock_actual: (fila.stock_actual || 0) + a.val })
+                .eq('id', fila.id);
+        } else {
+            await supabase.from('dev_stock').insert([{
+                user_id: user.negocioId,
+                insumo_id: insumoId,
+                sucursal_id: a.suc,
+                stock_actual: a.val
+            }]);
+        }
     }
 
     modalInsumo.classList.add('hidden');

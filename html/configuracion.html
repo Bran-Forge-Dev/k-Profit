@@ -158,6 +158,34 @@
 
         <section class="tabla-contenedor bg-slate-900 shadow-2xl p-6 md:p-10">
             <header class="mb-8">
+                <h2 class="text-2xl md:text-3xl font-black text-orange-500 uppercase italic tracking-tighter">Sucursales 🏬</h2>
+                <p class="text-slate-500 text-xs uppercase font-bold tracking-widest mt-1">Puntos de venta del negocio — el stock y los reportes son por sucursal</p>
+            </header>
+            <div class="flex flex-col sm:flex-row gap-3 mb-6">
+                <input type="text" id="suc-nueva" placeholder="ej: Sucursal Norte"
+                       class="flex-1 bg-slate-950 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white">
+                <button onclick="crearSucursal()" class="bg-orange-600 hover:bg-orange-500 px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 text-white">
+                    + Crear
+                </button>
+            </div>
+            <div id="lista-sucursales" class="mb-2"></div>
+
+            <div class="mt-8 border-t border-slate-800 pt-6">
+                <label class="text-[10px] text-slate-500 font-black uppercase mb-2 block tracking-widest">Sucursal de este dispositivo (lo que cobra este POS)</label>
+                <select id="suc-dispositivo" onchange="elegirSucursalDispositivo()"
+                        class="w-full bg-slate-950 border border-slate-800 p-4 rounded-2xl focus:border-orange-500 outline-none font-bold text-white cursor-pointer">
+                    <option value="">🏪 Matriz (bodega)</option>
+                </select>
+            </div>
+
+            <div class="mt-8 border-t border-slate-800 pt-6">
+                <label class="text-[10px] text-slate-500 font-black uppercase mb-3 block tracking-widest">Cajeros — en qué sucursal cobra cada uno</label>
+                <div id="lista-cajeros"></div>
+            </div>
+        </section>
+
+        <section class="tabla-contenedor bg-slate-900 shadow-2xl p-6 md:p-10">
+            <header class="mb-8">
                 <h2 class="text-2xl md:text-3xl font-black text-orange-500 uppercase italic tracking-tighter">Cambiar Contraseña</h2>
                 <p class="text-slate-500 text-xs uppercase font-bold tracking-widest mt-1">Seguridad de tu cuenta</p>
                 <p class="text-sm text-slate-400 mt-3">
