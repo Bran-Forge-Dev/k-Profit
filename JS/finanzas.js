@@ -221,8 +221,9 @@ function actualizarInterfazFinanzas(ventas) {
                     ? venta.metodos_pago.map(p => ICONOS_METODO[p.metodo] || '💰').join(' ')
                     : '💵';
 
-                const cajeroTag = venta.cajero_id && empleadosDB.length > 1
-                    ? ` · 👤 ${empleadosDB.find(e => e.id === venta.cajero_id)?.nombre || '?'}`
+                const emp = empleadosDB.find(e => e.id === venta.cajero_id);
+                const cajeroTag = venta.cajero_id && empleadosDB.length > 1 && emp
+                    ? ` · ${emp.rol === 'admin' ? `👑 ${emp.nombre || 'Dueño'}` : `👤 ${emp.nombre || 'Cajero'}`}`
                     : '';
 
                 if (venta.cancelada) {

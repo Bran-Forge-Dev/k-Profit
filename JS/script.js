@@ -590,7 +590,8 @@ function obtenerLogoNegocio() {
 function obtenerNombreCajero() {
     try {
         const perfil = JSON.parse(localStorage.getItem(LS_PERFIL));
-        return perfil?.nombre || null;
+        // Si el que cobró es el dueño sin nombre de empleado, igual se distingue
+        return perfil?.nombre || (perfil?.rol === 'admin' ? 'Dueño' : null);
     } catch { return null; }
 }
 
